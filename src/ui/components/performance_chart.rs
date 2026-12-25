@@ -1,9 +1,11 @@
+use crate::domain::dca::BuyChartMarker;
 use crate::domain::money::format_eur;
 use crate::domain::portfolio::PortfolioHistoryPoint;
 use crate::ui::theme;
 use chrono::{Datelike, Duration, NaiveDate, Utc};
 use egui::{Color32, RichText, Ui};
-use egui_plot::{Legend, Line, LineStyle, Plot, PlotPoints};
+use egui_plot::{Legend, Line, LineStyle, MarkerShape, Plot, PlotPoints, Points};
+use std::collections::HashMap;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ChartRange {
@@ -51,7 +53,9 @@ impl ChartRange {
 pub fn render_performance_chart(
     ui: &mut Ui,
     range: &mut ChartRange,
+    show_buy_markers: &mut bool,
     history: &[PortfolioHistoryPoint],
+    buy_markers: &[BuyChartMarker],
     card_width: f32,
     card_height: f32,
 ) {
@@ -80,6 +84,8 @@ pub fn render_performance_chart(
                             *range = *r;
                         }
                     }
+                    ui.separator();
+                    ui.checkbox(show_buy_markers, "DCA Markers");
                 });
             });
 
@@ -123,6 +129,24 @@ pub fn render_performance_chart(
                 })
                 .collect();
 
+            let filtered_markers: Vec<&BuyChartMarker> = buy_markers
+                .iter()
+                .filter(|m| cutoff.map(|c| m.date >= c).unwrap_or(true))
+                .collect();
+
+            let marker_lookup: HashMap<i64, String> = filtered_markers
+                .iter()
+                .map(|m| ((m.date - origin).num_days(), m.summary_label.clone()))
+                .collect();
+
+            let marker_plot_points: PlotPoints<'_> = filtered_markers
+                .iter()
+                .map(|m| {
+                    let x = (m.date - origin).num_days() as f64;
+                    [x, m.portfolio_value_eur]
+                })
+                .collect();
+
             let value_line = Line::new(value_points)
                 .name("Portfolio Value")
                 .color(theme::ACCENT_BLUE)
@@ -133,6 +157,14 @@ pub fn render_performance_chart(
                 .color(Color32::from_rgb(148, 163, 184))
                 .width(1.6_f32)
                 .style(LineStyle::dashed_dense());
+            let buy_dots = Points::new(marker_plot_points)
+                .name("DCA / Buy")
+                .color(theme::ACCENT_CYAN)
+                .shape(MarkerShape::Circle)
+                .radius(4.5_f32)
+                .filled(true);
+
+            let show_markers = *show_buy_markers && !filtered_markers.is_empty();
 
             Plot::new("portfolio_performance_plot")
                 .width(inner_w)
@@ -146,7 +178,18 @@ pub fn render_performance_chart(
                 })
                 .y_axis_formatter(|mark, _range| format_eur(mark.value))
                 .label_formatter(move |name, pt| {
-                    let d = origin + Duration::days(pt.x.round() as i64);
+                    let day_offset = pt.x.round() as i64;
+                    let d = origin + Duration::days(day_offset);
+                    if name == "DCA / Buy"
+                        && let Some(detail) = marker_lookup.get(&day_offset)
+                    {
+                        return format!(
+                            "{}\n{}\nPortfolio: {}",
+                            d.format("%Y-%m-%d"),
+                            detail,
+                            format_eur(pt.y)
+                        );
+                    }
                     if name.is_empty() {
                         format!("{}\n{}", d.format("%Y-%m-%d"), format_eur(pt.y))
                     } else {
@@ -156,6 +199,9 @@ pub fn render_performance_chart(
                 .show(ui, |plot_ui| {
                     plot_ui.line(value_line);
                     plot_ui.line(cost_line);
+                    if show_markers {
+                        plot_ui.points(buy_dots);
+                    }
                 });
         });
     });

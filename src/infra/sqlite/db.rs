@@ -92,6 +92,17 @@ impl SqliteDatabase {
                 key TEXT PRIMARY KEY,
                 value TEXT NOT NULL
             );
+
+            CREATE TABLE IF NOT EXISTS dca_plans (
+                asset_id TEXT PRIMARY KEY REFERENCES assets(id) ON DELETE CASCADE,
+                enabled INTEGER NOT NULL DEFAULT 1,
+                frequency TEXT NOT NULL DEFAULT 'MONTHLY',
+                day_of_month INTEGER NOT NULL DEFAULT 1,
+                weekday INTEGER NOT NULL DEFAULT 0,
+                anchor_date TEXT NOT NULL,
+                amount_eur REAL,
+                roll_to_next_business_day INTEGER NOT NULL DEFAULT 1
+            );
             ",
         )
         .map_err(|e| RepoError::Storage(format!("init schema: {e}")))

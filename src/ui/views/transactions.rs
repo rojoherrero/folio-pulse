@@ -70,22 +70,29 @@ pub fn render_transactions(
             return;
         }
 
-        let table = TableBuilder::new(ui)
-            .striped(true)
-            .resizable(true)
-            .cell_layout(egui::Layout::left_to_right(egui::Align::Center))
-            .column(Column::initial(96.0).at_least(86.0)) // Date
-            .column(Column::initial(64.0).at_least(56.0)) // Kind
-            .column(Column::remainder().at_least(180.0)) // Asset
-            .column(Column::initial(92.0).at_least(72.0)) // Qty
-            .column(Column::initial(98.0).at_least(82.0)) // Unit Price
-            .column(Column::initial(76.0).at_least(64.0)) // Fee
-            .column(Column::initial(106.0).at_least(86.0)) // Total EUR
-            .column(Column::initial(140.0).at_least(80.0)) // Notes
-            .column(Column::initial(68.0).at_least(60.0)); // Action
+        let min_table_width = ui.available_width().max(960.0);
+        egui::ScrollArea::horizontal()
+            .id_salt("transactions_horizontal_scroll")
+            .auto_shrink([false, true])
+            .show(ui, |ui| {
+                ui.set_min_width(min_table_width);
+                let table = TableBuilder::new(ui)
+                    .vscroll(false)
+                    .striped(true)
+                    .resizable(true)
+                    .cell_layout(egui::Layout::left_to_right(egui::Align::Center))
+                    .column(Column::initial(96.0).at_least(86.0)) // Date
+                    .column(Column::initial(64.0).at_least(56.0)) // Kind
+                    .column(Column::remainder().at_least(180.0)) // Asset
+                    .column(Column::initial(92.0).at_least(72.0)) // Qty
+                    .column(Column::initial(98.0).at_least(82.0)) // Unit Price
+                    .column(Column::initial(76.0).at_least(64.0)) // Fee
+                    .column(Column::initial(106.0).at_least(86.0)) // Total EUR
+                    .column(Column::initial(140.0).at_least(80.0)) // Notes
+                    .column(Column::initial(68.0).at_least(60.0)); // Action
 
-        table
-            .header(26.0, |mut header| {
+                table
+                    .header(26.0, |mut header| {
                 for col in [
                     "Date",
                     "Kind",
@@ -202,6 +209,7 @@ pub fn render_transactions(
                         });
                     });
                 }
+            });
             });
     });
 

@@ -1,4 +1,5 @@
 use crate::domain::asset::Asset;
+use crate::domain::dca::DcaPlan;
 use crate::domain::money::{
     format_eur, format_quantity, format_signed_eur, format_signed_pct,
 };
@@ -6,14 +7,24 @@ use crate::domain::portfolio::HoldingSnapshot;
 use crate::ui::theme;
 use egui::{Color32, CornerRadius, RichText, Ui, Vec2};
 use egui_extras::{Column, TableBuilder};
+use std::collections::HashMap;
 
 pub enum HoldingsAction {
     None,
     QuickAddPurchase(Asset),
+    ConfigureDca(Asset),
 }
 
-pub fn render_holdings_table(ui: &mut Ui, holdings: &[HoldingSnapshot]) -> HoldingsAction {
+pub fn render_holdings_table(
+    ui: &mut Ui,
+    holdings: &[HoldingSnapshot],
+    dca_plans: &[DcaPlan],
+) -> HoldingsAction {
     let mut action = HoldingsAction::None;
+    let plan_map: HashMap<&str, &DcaPlan> = dca_plans
+        .iter()
+        .map(|p| (p.asset_id.as_str(), p))
+        .collect();
 
     theme::card_frame().show(ui, |ui| {
         ui.horizontal(|ui| {
@@ -43,24 +54,32 @@ pub fn render_holdings_table(ui: &mut Ui, holdings: &[HoldingSnapshot]) -> Holdi
             return;
         }
 
-        let table = TableBuilder::new(ui)
-            .striped(true)
-            .resizable(true)
-            .cell_layout(egui::Layout::left_to_right(egui::Align::Center))
-            .column(Column::remainder().at_least(180.0)) // Asset
-            .column(Column::initial(60.0).at_least(54.0)) // Type
-            .column(Column::initial(115.0).at_least(85.0)) // Category
-            .column(Column::initial(80.0).at_least(68.0)) // Qty
-            .column(Column::initial(88.0).at_least(76.0)) // Avg Cost
-            .column(Column::initial(92.0).at_least(78.0)) // Current
-            .column(Column::initial(102.0).at_least(86.0)) // Value
-            .column(Column::initial(126.0).at_least(105.0)) // P&L
-            .column(Column::initial(72.0).at_least(62.0)) // Daily
-            .column(Column::initial(88.0).at_least(76.0)) // Weight
-            .column(Column::initial(72.0).at_least(68.0)); // Quick + Buy
+        let min_table_width = ui.available_width().max(1220.0);
+        egui::ScrollArea::horizontal()
+            .id_salt("holdings_horizontal_scroll")
+            .auto_shrink([false, true])
+            .show(ui, |ui| {
+                ui.set_min_width(min_table_width);
+                let table = TableBuilder::new(ui)
+                    .vscroll(false)
+                    .striped(true)
+                    .resizable(true)
+                    .cell_layout(egui::Layout::left_to_right(egui::Align::Center))
+                    .column(Column::remainder().at_least(200.0)) // Asset
+                    .column(Column::initial(60.0).at_least(54.0)) // Type
+                    .column(Column::initial(115.0).at_least(90.0)) // Category
+                    .column(Column::initial(80.0).at_least(68.0)) // Qty
+                    .column(Column::initial(88.0).at_least(76.0)) // Avg Cost
+                    .column(Column::initial(92.0).at_least(78.0)) // Current
+                    .column(Column::initial(102.0).at_least(86.0)) // Value
+                    .column(Column::initial(126.0).at_least(105.0)) // P&L
+                    .column(Column::initial(72.0).at_least(62.0)) // Daily
+                    .column(Column::initial(84.0).at_least(72.0)) // Weight
+                    .column(Column::initial(114.0).at_least(98.0)) // DCA Schedule
+                    .column(Column::initial(68.0).at_least(64.0)); // Quick + Buy
 
-        table
-            .header(26.0, |mut header| {
+                table
+                    .header(26.0, |mut header| {
                 for title in [
                     "Asset",
                     "Type",
@@ -72,6 +91,7 @@ pub fn render_holdings_table(ui: &mut Ui, holdings: &[HoldingSnapshot]) -> Holdi
                     "Unrealized P&L",
                     "Daily",
                     "Weight",
+                    "DCA",
                     "",
                 ] {
                     header.col(|ui| {
@@ -233,6 +253,50 @@ pub fn render_holdings_table(ui: &mut Ui, holdings: &[HoldingSnapshot]) -> Holdi
                         });
 
                         row.col(|ui| {
+                            match plan_map.get(h.asset.id.as_str()).copied() {
+                                Some(plan) if plan.enabled => {
+                                    if ui
+                                        .small_button(
+                                            RichText::new(plan.short_label())
+                                                .size(11.0)
+                                                .color(theme::POSITIVE_GREEN),
+                                        )
+                                        .on_hover_text("Click to edit DCA schedule")
+                                        .clicked()
+                                    {
+                                        action = HoldingsAction::ConfigureDca(h.asset.clone());
+                                    }
+                                }
+                                Some(_) => {
+                                    if ui
+                                        .small_button(
+                                            RichText::new("Paused")
+                                                .size(11.0)
+                                                .color(theme::TEXT_MUTED),
+                                        )
+                                        .on_hover_text("Click to edit DCA schedule")
+                                        .clicked()
+                                    {
+                                        action = HoldingsAction::ConfigureDca(h.asset.clone());
+                                    }
+                                }
+                                None => {
+                                    if ui
+                                        .small_button(
+                                            RichText::new("Set DCA")
+                                                .size(11.0)
+                                                .color(theme::TEXT_SECONDARY),
+                                        )
+                                        .on_hover_text("Configure recurring DCA date for this asset")
+                                        .clicked()
+                                    {
+                                        action = HoldingsAction::ConfigureDca(h.asset.clone());
+                                    }
+                                }
+                            }
+                        });
+
+                        row.col(|ui| {
                             if ui
                                 .small_button(RichText::new("+ Buy").color(theme::ACCENT_CYAN))
                                 .on_hover_text(format!(
@@ -246,6 +310,7 @@ pub fn render_holdings_table(ui: &mut Ui, holdings: &[HoldingSnapshot]) -> Holdi
                         });
                     });
                 }
+            });
             });
     });
 

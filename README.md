@@ -1,6 +1,6 @@
 # Folio Pulse
 
-![Rust](https://img.shields.io/badge/Rust-egui%20%2B%20SQLite-CE422B?logo=rust&logoColor=white) ![Storage](https://img.shields.io/badge/storage-SQLite%20%C2%B7%20EUR-003B57?logo=sqlite&logoColor=white) ![Data Sources](https://img.shields.io/badge/data-Eulerpool%20%C2%B7%20CoinGecko%20%C2%B7%20OpenFIGI-6E56CF) ![Tests](https://img.shields.io/badge/tests-20%20passing-brightgreen) ![License](https://img.shields.io/badge/license-MIT-blue)
+![Rust](https://img.shields.io/badge/Rust-egui%20%2B%20SQLite-CE422B?logo=rust&logoColor=white) ![Storage](https://img.shields.io/badge/storage-SQLite%20%C2%B7%20EUR-003B57?logo=sqlite&logoColor=white) ![Data Sources](https://img.shields.io/badge/data-Eulerpool%20%C2%B7%20CoinGecko%20%C2%B7%20OpenFIGI-6E56CF) ![Tests](https://img.shields.io/badge/tests-27%20passing-brightgreen) ![License](https://img.shields.io/badge/license-MIT-blue)
 
 > [!WARNING]
 > **Work in Progress:** Folio Pulse is currently under heavy development. Features, UI, data-provider integrations, and the local SQLite schema may change frequently. Export your transactions to CSV regularly as a backup.
@@ -12,6 +12,7 @@ A lightweight, pure-Rust desktop application (`egui` / `eframe`) for tracking a 
 - **Simple purchase entry & CSV import/export**:
   - Enter purchases manually by **date** and **EUR amount** (or unit quantity) with historical EUR price lookup, quick **`+ Buy`** from any holding row, and **Save & Add Another**.
   - Bulk-load transactions via **Import CSV** (native file picker or **drag & drop** `.csv` onto the window) with European `,`/`;` & `DD/MM/YYYY` support, custom column mapping, duplicate detection preview, automatic ISIN/crypto resolution, downloadable **CSV Template**, and **Export CSV** backup.
+- **Per-asset DCA schedules & buy markers**: Configure Monthly (1–28 or end of month), Biweekly, or Weekly DCA dates with optional default EUR amounts, automatic next-labour-day rolling for weekends & European market holidays, a Dashboard **Due / Upcoming DCA** banner with 1-click **Log DCA**, and toggleable buy markers on the performance chart.
 - **ISIN resolution**: Look up European ETFs/ETCs by ISIN via **OpenFIGI** and **Eulerpool** (with full manual override).
 - **Multi-provider market data**:
   - **Eulerpool** for European ETF/ETC EUR prices and profiles (free API key, stored locally).

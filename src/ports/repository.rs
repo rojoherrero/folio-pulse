@@ -1,4 +1,5 @@
 use crate::domain::asset::Asset;
+use crate::domain::dca::DcaPlan;
 use crate::domain::quote::{PricePoint, Quote};
 use crate::domain::transaction::{NewTransaction, Transaction};
 use std::collections::HashMap;
@@ -53,4 +54,10 @@ pub trait PriceCacheRepository: Send + Sync {
 pub trait SettingsRepository: Send + Sync {
     fn load_settings(&self) -> Result<AppSettings, RepoError>;
     fn save_settings(&self, settings: &AppSettings) -> Result<(), RepoError>;
+}
+
+pub trait DcaPlanRepository: Send + Sync {
+    fn list_dca_plans(&self) -> Result<Vec<DcaPlan>, RepoError>;
+    fn upsert_dca_plan(&self, plan: &DcaPlan) -> Result<(), RepoError>;
+    fn delete_dca_plan(&self, asset_id: &str) -> Result<(), RepoError>;
 }

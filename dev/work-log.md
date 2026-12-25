@@ -59,3 +59,50 @@
 - `cargo test --offline`: **20 passed**, 0 failed
 - `cargo clippy --offline --all-targets -- -D warnings`: **0 warnings, 0 errors**
 - `cargo build --offline`: **Success**
+
+## 2026-12-25 — Per-Asset DCA Schedules, Business-Day Rolling & Chart Buy Markers
+
+### Summary of Changes
+- **DCA Domain & Business-Day Calendar (`src/domain/dca.rs`)**: Implemented `DcaPlan` (`Monthly` 1–28 / end-of-month, `Biweekly`, `Weekly`, optional default EUR amount, enabled toggle, `roll_to_next_business_day`), European exchange / TARGET2 holiday calendar (New Year's Day, Good Friday, Easter Monday via Gregorian Easter calculation, Labour Day May 1, Christmas Eve/Day/Boxing Day, New Year's Eve) + weekend next-labour-day rolling, cycle-aware Due/Overdue/Upcoming evaluation, and buy-marker aggregation (`build_buy_markers`).
+- **SQLite Persistence (`src/infra/sqlite/db.rs`, `src/infra/sqlite/dca_repo.rs`, `src/ports/repository.rs`)**: Added `DcaPlanRepository` port and additive `dca_plans` SQLite table (`ON DELETE CASCADE` on `assets`).
+- **Services & Worker (`src/services/portfolio_service.rs`, `src/services/worker.rs`)**: Added `save_dca_plan`, `delete_dca_plan`, and 1-click `log_dca_occurrence` (fetches EUR price on the effective DCA date and records the buy automatically).
+- **Desktop UI (`src/ui/views/dca_modal.rs`, `src/ui/components/dca_banner.rs`, `src/ui/components/holdings_table.rs`, `src/ui/components/performance_chart.rs`, `src/ui/views/dashboard.rs`, `src/ui/app.rs`)**:
+  - Added per-holding **`DCA`** schedule pill / **`Set DCA`** button opening the DCA configuration modal (with live next-date & rolled-date preview).
+  - Added Dashboard **DCA Schedule** banner displaying Due/Overdue & Upcoming buys with 1-click **`Log €X`** (or pre-filled modal when amount is unset) and **`Edit`** controls.
+  - Added toggleable **DCA / Buy Markers** on the Portfolio Performance chart with per-date purchase tooltips.
+
+### Verification
+- `cargo test --offline`: **27 passed**, 0 failed
+- `cargo clippy --offline --all-targets -- -D warnings`: **0 warnings, 0 errors**
+- `cargo build --offline`: **Success**
+
+## 2026-12-25 — SOLID / SRP Modular Refactoring & `AGENTS.md`
+
+### Summary of Changes
+- **Decomposed all 7 oversized (`500–893 LOC`) files into focused submodules** (preserving public re-exports and keeping every `.rs` file in `src/` strictly **≤ 332 LOC**):
+  - `src/domain/dca.rs` (642 LOC) → `src/domain/dca/{mod,calendar,plan,schedule,markers,tests}.rs`
+  - `src/domain/csv_import.rs` (601 LOC) → `src/domain/csv_import/{mod,parser,evaluator,exporter,tests}.rs`
+  - `src/domain/portfolio.rs` (511 LOC) → `src/domain/portfolio/{mod,types,valuation,history,tests}.rs`
+  - `src/services/portfolio_service.rs` (714 LOC) → `src/services/portfolio_service/{mod,market_refresh,csv_ops,dca_ops,tests}.rs`
+  - `src/ui/views/purchase_modal.rs` (893 LOC) → `src/ui/views/purchase_modal/{mod,state,validation,asset_picker,tx_form}.rs`
+  - `src/ui/views/csv_import_modal.rs` (546 LOC) → `src/ui/views/csv_import_modal/{mod,state,mapping_bar,preview_table}.rs`
+  - `src/ui/app.rs` (646 LOC) → `src/ui/app/{mod,events,chrome}.rs`
+- **Added `AGENTS.md`**: Documented module layout, SOLID/SRP ≤ 350 LOC ceiling, layer boundaries, EUR/privacy rules, non-blocking dialog/network rules, additive SQLite migrations, and verification commands.
+
+### Verification
+- Max `.rs` file size across `src/`: **332 LOC** (down from 893 LOC)
+- `cargo test --offline`: **27 passed**, 0 failed
+- `cargo clippy --offline --all-targets -- -D warnings`: **0 warnings, 0 errors**
+- `cargo build --offline`: **Success**
+
+## 2026-12-25 — Horizontal Scroll Slider for Holdings & Transactions Tables
+
+### Summary of Changes
+- **Solid scrollbars** (`src/ui/theme.rs`): Enabled `ScrollStyle::solid()` so scrollbars remain clearly visible and easy to drag.
+- **Horizontal table scrolling** (`src/ui/components/holdings_table.rs`, `src/ui/views/transactions.rs`): Wrapped both `TableBuilder` widgets in `ScrollArea::horizontal()` with `.vscroll(false)` and minimum comfortable table widths (`1220px` for Holdings, `960px` for Transactions) so all columns (`DCA`, `+ Buy`, `Delete`, etc.) stay cleanly readable and reachable via a left/right slider on narrower windows.
+
+### Verification
+- `cargo test --offline`: **27 passed**, 0 failed
+- `cargo clippy --offline --all-targets -- -D warnings`: **0 warnings, 0 errors**
+- `cargo build --offline`: **Success**
+- **Fixed DCA Schedule & KPI card row alignment** (`src/ui/components/dca_banner.rs`, `src/ui/components/kpi_cards.rs`): Replaced `horizontal_wrapped` (which stair-steps multi-line `Frame`s in `egui`) with explicit chunked `horizontal_top` + `Layout::top_down` grids so all cards align cleanly on level rows.

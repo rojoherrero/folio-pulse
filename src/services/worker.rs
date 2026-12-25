@@ -1,4 +1,5 @@
 use crate::domain::asset::{Asset, CryptoCandidate, IsinResolution};
+use crate::domain::dca::DcaPlan;
 use crate::domain::quote::PricePoint;
 use crate::domain::transaction::NewTransaction;
 use crate::ports::repository::AppSettings;
@@ -22,6 +23,13 @@ pub enum WorkerCommand {
     DeleteTransaction(i64),
     UpdateAsset(Asset),
     SaveSettings(AppSettings),
+    SaveDcaPlan(DcaPlan),
+    DeleteDcaPlan(String),
+    LogDcaOccurrence {
+        asset_id: String,
+        scheduled_date: NaiveDate,
+        amount_eur: f64,
+    },
     ResolveCsvAssets(Vec<String>),
     ImportCsvTransactions {
         assets: Vec<Asset>,
@@ -167,6 +175,35 @@ fn handle_command(service: &PortfolioService, cmd: WorkerCommand) -> WorkerEvent
         },
         WorkerCommand::SaveSettings(settings) => match service.save_settings(settings) {
             Ok(saved) => WorkerEvent::SettingsSaved(saved),
+            Err(e) => WorkerEvent::Error(e.to_string()),
+        },
+        WorkerCommand::SaveDcaPlan(plan) => match service.save_dca_plan(plan) {
+            Ok(data) => WorkerEvent::TransactionSaved {
+                data,
+                message: "DCA schedule saved.".into(),
+            },
+            Err(e) => WorkerEvent::Error(e.to_string()),
+        },
+        WorkerCommand::DeleteDcaPlan(asset_id) => match service.delete_dca_plan(&asset_id) {
+            Ok(data) => WorkerEvent::TransactionSaved {
+                data,
+                message: "DCA schedule removed.".into(),
+            },
+            Err(e) => WorkerEvent::Error(e.to_string()),
+        },
+        WorkerCommand::LogDcaOccurrence {
+            asset_id,
+            scheduled_date,
+            amount_eur,
+        } => match service.log_dca_occurrence(&asset_id, scheduled_date, amount_eur) {
+            Ok(data) => WorkerEvent::TransactionSaved {
+                data,
+                message: format!(
+                    "Logged scheduled DCA buy for {} on {}.",
+                    asset_id,
+                    scheduled_date.format("%Y-%m-%d")
+                ),
+            },
             Err(e) => WorkerEvent::Error(e.to_string()),
         },
         WorkerCommand::ResolveCsvAssets(ids) => {

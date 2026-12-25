@@ -6,6 +6,7 @@ use folio_pulse::infra::providers::eulerpool::EulerpoolClient;
 use folio_pulse::infra::providers::openfigi::OpenFigiClient;
 use folio_pulse::infra::sqlite::asset_repo::SqliteAssetRepo;
 use folio_pulse::infra::sqlite::db::{SqliteDatabase, default_db_path};
+use folio_pulse::infra::sqlite::dca_repo::SqliteDcaPlanRepo;
 use folio_pulse::infra::sqlite::price_cache_repo::SqlitePriceCacheRepo;
 use folio_pulse::infra::sqlite::settings_repo::SqliteSettingsRepo;
 use folio_pulse::infra::sqlite::transaction_repo::SqliteTransactionRepo;
@@ -22,6 +23,7 @@ fn main() -> eframe::Result<()> {
     let asset_repo = Arc::new(SqliteAssetRepo::new(db.clone()));
     let tx_repo = Arc::new(SqliteTransactionRepo::new(db.clone()));
     let cache_repo = Arc::new(SqlitePriceCacheRepo::new(db.clone()));
+    let dca_repo = Arc::new(SqliteDcaPlanRepo::new(db.clone()));
     let settings_repo = Arc::new(SqliteSettingsRepo::new(db));
 
     let initial_settings = settings_repo.load_settings().unwrap_or_default();
@@ -42,6 +44,7 @@ fn main() -> eframe::Result<()> {
         asset_repo,
         tx_repo,
         cache_repo,
+        dca_repo,
         settings_repo,
         market_provider.clone(),
         isin_resolver,
