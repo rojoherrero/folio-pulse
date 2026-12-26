@@ -1,6 +1,6 @@
 # `folio-pulse` Agent Guidelines
 
-Pure-Rust Cargo workspace for tracking a **EUR-denominated** investment portfolio of **European UCITS ETFs / ETCs** and **Cryptocurrencies**, backed by local **SQLite** storage and **Eulerpool**, **CoinGecko**, and **OpenFIGI** market data APIs.
+Pure-Rust Cargo workspace for tracking a **EUR-denominated** investment portfolio of **European UCITS ETFs / ETCs** and **Cryptocurrencies**, backed by local **SQLite** storage, **Eulerpool / CoinGecko / OpenFIGI** market data APIs, and a **strictly LAN-only mTLS 1.3 bidirectional sync engine**.
 
 ## Workspace Layout
 
@@ -14,30 +14,35 @@ Pure-Rust Cargo workspace for tracking a **EUR-denominated** investment portfoli
     - `repository.rs` — `AssetRepository`, `TransactionRepository`, `PriceCacheRepository`, `DcaPlanRepository`, `SettingsRepository`.
     - `market_data.rs` — `IsinResolver`, `CryptoSearchProvider`, `MarketDataProvider`.
   - `src/infra/` — Concrete adapters:
-    - `sqlite/` (`db.rs`, `asset_repo.rs`, `transaction_repo.rs`, `price_cache_repo.rs`, `dca_repo.rs`, `settings_repo.rs`) — Bundled SQLite repositories.
+    - `sqlite/` (`db.rs`, `migrations.rs`, `asset_repo.rs`, `transaction_repo.rs`, `price_cache_repo.rs`, `dca_repo.rs`, `settings_repo.rs`, `sync_repo/{mod,extract,apply,apply_prices}.rs`) — Bundled SQLite repositories with additive sync migrations, HLC stamping, soft-delete tombstones, and delta sync store.
     - `providers/` (`http.rs`, `eulerpool.rs`, `coingecko.rs`, `openfigi.rs`, `composite.rs`) — Pure-Rustls HTTP market data adapters routed by `AssetType`.
+  - `src/sync/` — Strictly LAN-only bidirectional sync engine:
+    - `hlc.rs` — Fixed-width sortable Hybrid Logical Clock & RFC 9562 UUIDv4/UUIDv7 generators.
+    - `lan_guard.rs` — `LanPolicy` & `LanEndpoint` enforcing private LAN subnets (RFC 1918 / link-local / IPv6 ULA) with zero DNS resolution.
+    - `cert.rs`, `tls.rs` — Persistent Ed25519 X.509 v3 self-signed device identity and TLS 1.3-only pinned mTLS (`rustls` + `ring`, zero WebPKI CAs).
+    - `protocol.rs`, `pairing.rs`, `merge.rs` — Length-prefixed JSON wire framing, ephemeral single-use 120s QR pairing session (with opt-in API key transfer), and deterministic LWW + purchase-preserving asset resurrection merge rules.
+    - `transport/` (`mod.rs`, `client.rs`, `server.rs`, `server_handlers.rs`) — Symmetrical two-phase mTLS 1.3 pairing & delta sync server/client.
   - `src/services/` — Application use-cases:
     - `portfolio_service/` (`mod.rs`, `market_refresh.rs`, `csv_ops.rs`, `dca_ops.rs`, `tests.rs`) — Orchestration across repositories and market providers.
   - `src/bootstrap.rs` — Shared SQLite + market-provider composition helper (`open_sqlite_portfolio_service`).
+  - `tests/` — Separated integration & unit test suites (`bootstrap_tests.rs`, `domain_service_coverage_tests.rs`, `money_tests.rs`, `providers_tests.rs`, `sqlite_repos_tests.rs`, `sync_hlc_lan_tests.rs`, `sync_merge_tests.rs`, `sync_transport_tests.rs`).
 - `crates/folio-pulse-desktop/` — Linux desktop application (`eframe` / `egui`, binary `folio-pulse`):
   - `src/main.rs` — Desktop composition root using `~/.local/share/folio-pulse/folio_pulse.db`.
   - `src/worker.rs` — Non-blocking background thread command/event loop with `egui::Context` repaint wakeups.
-  - `src/ui/` — Desktop UI (`egui` / `eframe`):
-    - `theme.rs`, `file_dialog.rs` — Dark theme and Tokio-backed XDG Desktop Portal native file dialogs.
-    - `app/` (`mod.rs`, `events.rs`, `chrome.rs`) — Root `FolioPulseApp`, event polling, CSV drag-and-drop, navigation chrome.
-    - `components/` (`kpi_cards.rs`, `dca_banner.rs`, `performance_chart.rs`, `donut_chart.rs`, `holdings_table.rs`) — Reusable dashboard widgets.
-    - `views/` (`dashboard.rs`, `transactions.rs`, `dca_modal.rs`, `settings_modal.rs`, `purchase_modal/{mod,state,validation,asset_picker,tx_form}.rs`, `csv_import_modal/{mod,state,mapping_bar,preview_table}.rs`).
+  - `src/ui/` — Desktop UI (`egui` / `eframe`) + separated `src/ui/tests.rs`.
 
 ## Local Rules
 
 - **SOLID & File Size Ceiling**: Keep non-test source files cohesive, single-responsibility, and **≤ 350 LOC**. Split growing modules into directory submodules (`mod.rs` + focused submodules + `tests.rs`) before they become monolithic.
 - **Separated Tests**: Keep tests in dedicated test files (`tests/*.rs` for public/integration tests, or sibling `tests.rs` modules for internal unit tests) rather than inline `#[cfg(test)] mod tests { ... }` blocks inside production source files.
+- **Test & Mutation Coverage**: Maintain **≥ 85% line coverage** (`cargo llvm-cov`) and **~85% mutation test score** (`cargo mutants`, configured in `.cargo/mutants.toml`) on `folio-pulse-core`.
 - **Crate & Layer Boundaries**:
   - Keep `folio-pulse-core` strictly free of `egui`, `eframe`, `rfd`, and `dirs` dependencies so it stays cross-compilable to Android (UniFFI).
-  - Keep `src/domain/` and `src/ports/` free of `rusqlite` and `ureq` imports. High-level `services/` must depend only on `ports/` traits for testability; wire concrete adapters only in `bootstrap.rs`.
+  - Keep `src/domain/` and `src/ports/` free of `rusqlite`, `ureq`, and `rustls` imports. High-level `services/` must depend only on `ports/` traits for testability; wire concrete adapters only in `bootstrap.rs`.
+- **LAN-Only Sync Invariant**: Never connect sync sockets to public/WAN IPs or hostnames. Always enforce `LanPolicy::StrictLanOnly` in production (`AllowLoopbackForTests` is exclusively for automated local tests).
 - **EUR-Only & Privacy**: All portfolio values are denominated in **EUR (€)**. Never commit API keys, personal ISINs, or personal portfolio data into source code, tests, or `dev/` docs; store API keys only in local SQLite settings or environment variables (`EULERPOOL_API_KEY`, `COINGECKO_API_KEY`).
-- **Non-Blocking Native Dialogs & Network**: Never run HTTP calls or `rfd::AsyncFileDialog` synchronously on the `egui` UI thread. File dialogs must run inside `crates/folio-pulse-desktop/src/ui/file_dialog.rs`'s Tokio runtime on a background thread (required by `rfd`'s `xdg-portal` + `tokio` backend on Linux).
-- **Non-Destructive SQLite Evolution**: Keep schema migrations in `crates/folio-pulse-core/src/infra/sqlite/db.rs` additive (`CREATE TABLE IF NOT EXISTS` / guarded `ALTER TABLE ... ADD COLUMN` / backward-compatible defaults) so existing user databases at `~/.local/share/folio-pulse/folio_pulse.db` upgrade without data loss.
+- **Non-Blocking Native Dialogs & Network**: Never run HTTP calls or `rfd::AsyncFileDialog` synchronously on the `egui` UI thread. File dialogs must run inside `crates/folio-pulse-desktop/src/ui/file_dialog.rs`'s Tokio runtime on a background thread.
+- **Non-Destructive SQLite Evolution**: Keep schema migrations in `crates/folio-pulse-core/src/infra/sqlite/migrations.rs` additive (`CREATE TABLE IF NOT EXISTS` / guarded `ALTER TABLE ... ADD COLUMN` / transactional backfill) so existing user databases at `~/.local/share/folio-pulse/folio_pulse.db` upgrade without data loss.
 - **Working Docs (`dev/`)**: Save temporary implementation plans in `dev/`, keep `dev/work-log.md` updated as slices finish, and remove completed plan files before committing.
 
 ## Verification
@@ -48,4 +53,6 @@ Before finishing any change, verify:
 cargo test --workspace
 cargo clippy --workspace --all-targets -- -D warnings
 cargo build --workspace
+cargo llvm-cov -p folio-pulse-core --summary-only --fail-under-lines 85
+cargo mutants -p folio-pulse-core   # mutation testing (configured in .cargo/mutants.toml)
 ```

@@ -123,3 +123,28 @@
 - `cargo build --workspace --offline`: **Success** (`target/debug/folio-pulse`)
 - Core boundary check: **0** `egui`/`eframe`/`rfd`/`dirs` occurrences in `crates/folio-pulse-core/src`
 - Max non-test `.rs` file size: **332 LOC** (≤ 350 LOC ceiling)
+
+## 2026-12-26 — Milestone 2: Sync-Ready SQLite Schema & LAN-Only mTLS 1.3 Sync Engine
+
+### Summary of Changes
+- **Non-destructive additive SQLite sync schema (`infra/sqlite/migrations.rs`, `db.rs`, `asset_repo.rs`, `transaction_repo.rs`, `dca_repo.rs`)**:
+  - Added guarded `ALTER TABLE` columns (`updated_hlc`, `deleted_hlc`, `origin_device_id` on `assets`/`transactions`/`dca_plans`; unique UUIDv7 `sync_id` on `transactions`) plus `sync_identity` and `sync_peers` tables with transactional legacy-row backfill (zero data loss on existing `~/.local/share/folio-pulse/folio_pulse.db`).
+  - Updated SQLite repositories to stamp monotonic HLCs, filter `WHERE deleted_hlc IS NULL`, and emit soft-delete tombstones (including cascading tombstones when deleting an asset).
+- **Strictly LAN-only mTLS 1.3 bidirectional sync engine (`crates/folio-pulse-core/src/sync/`)**:
+  - `hlc.rs`: Fixed-width lexicographically sortable Hybrid Logical Clock (`MAX_CLOCK_DRIFT_MS = 300_000`) and RFC 9562 UUIDv4/UUIDv7 generators (`ring::rand::SystemRandom`).
+  - `lan_guard.rs`: `LanPolicy` & `LanEndpoint` (accepts `IpAddr` only — zero DNS lookups) enforcing private RFC 1918, IPv4 link-local, and IPv6 ULA/link-local subnets.
+  - `cert.rs` & `tls.rs`: Persistent Ed25519 self-signed X.509 v3 device identity (`ring`) and TLS 1.3-only `rustls` mutual auth with exact SHA-256 certificate pinning (zero WebPKI CAs).
+  - `protocol.rs`, `pairing.rs`, `merge.rs`: Length-prefixed JSON wire frames (4 MiB cap), ephemeral single-use 120s QR pairing session (`foliopulse://pair?v=1&...`, constant-time `subtle` token check, opt-in API key transfer), and deterministic LWW + purchase-preserving asset resurrection + freshest-`fetched_at` price cache merge.
+  - `infra/sqlite/sync_repo/{mod,extract,apply,apply_prices}.rs` & `sync/transport/{mod,client,server,server_handlers}.rs`: Chunked FK-safe delta extraction, `BEGIN IMMEDIATE` transactional delta apply, and symmetrical two-phase mTLS 1.3 LAN server & client with peer revocation and cursor persistence.
+- **Testability, coverage & mutation testing (`.cargo/mutants.toml`, `tests/`)**:
+  - Added `with_base_url` / `with_url` test hooks on `EulerpoolClient`, `CoinGeckoClient`, and `OpenFigiClient` for deterministic offline mock HTTP testing.
+  - Added separated test suites (`sync_hlc_lan_tests.rs`, `sync_merge_tests.rs`, `sync_transport_tests.rs`, `domain_service_coverage_tests.rs`, expanded `providers_tests.rs`).
+  - Added `.cargo/mutants.toml` and added `/mutants.out`, `/mutants.out.old` to `.gitignore`.
+
+### Verification
+- `cargo test --workspace --offline`: **45 passed**, 0 failed (11 test suites)
+- `cargo clippy --workspace --all-targets --offline -- -D warnings`: **0 warnings, 0 errors**
+- `cargo build --workspace --offline`: **Success**
+- `cargo llvm-cov -p folio-pulse-core --offline --summary-only --fail-under-lines 85`: **85.82% line coverage** (PASS)
+- `cargo mutants -p folio-pulse-core --cargo-arg=--offline` (Milestone 2 sync modules: 509 mutants, 50 unviable): **405 / 459 viable mutants killed = 88.24% mutation score**
+- Core boundary & separated-tests audit: **0** UI/desktop deps in `folio-pulse-core`; **0** inline `mod tests {` blocks; max non-test file **327 LOC** (≤ 350 LOC)

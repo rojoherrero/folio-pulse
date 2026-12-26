@@ -13,6 +13,7 @@ const BASE_URL: &str = "https://api.eulerpool.com/api/1";
 pub struct EulerpoolClient {
     agent: ureq::Agent,
     api_key: Arc<RwLock<String>>,
+    base_url: String,
 }
 
 impl EulerpoolClient {
@@ -20,7 +21,13 @@ impl EulerpoolClient {
         Self {
             agent: build_agent(),
             api_key: Arc::new(RwLock::new(initial_api_key)),
+            base_url: BASE_URL.to_string(),
         }
+    }
+
+    pub fn with_base_url(mut self, base_url: impl Into<String>) -> Self {
+        self.base_url = base_url.into().trim_end_matches('/').to_string();
+        self
     }
 
     pub fn set_api_key(&self, api_key: String) {
@@ -52,7 +59,7 @@ impl EulerpoolClient {
     pub fn fetch_etf_profile(&self, isin: &str) -> Result<IsinResolution, ProviderError> {
         let key = self.require_key()?;
         let normalized = isin.trim().to_ascii_uppercase();
-        let url = format!("{BASE_URL}/etf/profile/{normalized}");
+        let url = format!("{}/etf/profile/{normalized}", self.base_url);
         let req = self
             .agent
             .get(&url)
@@ -73,7 +80,8 @@ impl EulerpoolClient {
 
         // Primary endpoint: daily EUR prices for European ETFs/ETCs/ETNs.
         let eu_url = format!(
-            "{BASE_URL}/funds/etf-prices-eu?identifier={identifier}&from={}&to={}&limit=2000",
+            "{}/funds/etf-prices-eu?identifier={identifier}&from={}&to={}&limit=2000",
+            self.base_url,
             from.format("%Y-%m-%d"),
             to.format("%Y-%m-%d"),
         );
@@ -101,7 +109,8 @@ impl EulerpoolClient {
             .unwrap_or(0);
 
         let quotes_url = format!(
-            "{BASE_URL}/etf/quotes/{identifier}?startdate={start_ms}&enddate={end_ms}"
+            "{}/etf/quotes/{identifier}?startdate={start_ms}&enddate={end_ms}",
+            self.base_url
         );
         let quotes_req = self
             .agent

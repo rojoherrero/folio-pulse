@@ -13,6 +13,7 @@ const COINGECKO_BASE: &str = "https://api.coingecko.com/api/v3";
 pub struct CoinGeckoClient {
     agent: ureq::Agent,
     api_key: Arc<RwLock<String>>,
+    base_url: String,
 }
 
 impl CoinGeckoClient {
@@ -20,7 +21,13 @@ impl CoinGeckoClient {
         Self {
             agent: build_agent(),
             api_key: Arc::new(RwLock::new(initial_api_key)),
+            base_url: COINGECKO_BASE.to_string(),
         }
+    }
+
+    pub fn with_base_url(mut self, base_url: impl Into<String>) -> Self {
+        self.base_url = base_url.into().trim_end_matches('/').to_string();
+        self
     }
 
     pub fn set_api_key(&self, api_key: String) {
@@ -45,7 +52,8 @@ impl CoinGeckoClient {
     pub fn fetch_latest_quote(&self, asset: &Asset) -> Result<Quote, ProviderError> {
         let coin_id = resolve_coingecko_id(asset);
         let url = format!(
-            "{COINGECKO_BASE}/simple/price?ids={coin_id}&vs_currencies=eur&include_24hr_change=true"
+            "{}/simple/price?ids={coin_id}&vs_currencies=eur&include_24hr_change=true",
+            self.base_url
         );
         let req = self.apply_auth(self.agent.get(&url));
         let val = execute_json(req, "CoinGecko")?;
@@ -72,7 +80,8 @@ impl CoinGeckoClient {
             .unwrap_or(0);
 
         let url = format!(
-            "{COINGECKO_BASE}/coins/{coin_id}/market_chart/range?vs_currency=eur&from={from_ts}&to={to_ts}"
+            "{}/coins/{coin_id}/market_chart/range?vs_currency=eur&from={from_ts}&to={to_ts}",
+            self.base_url
         );
         let req = self.apply_auth(self.agent.get(&url));
         let val = execute_json(req, "CoinGecko")?;
@@ -92,7 +101,10 @@ impl CoinGeckoClient {
 
         // Try exact calendar date snapshot first (works even for dates > 365 days ago).
         let date_str = date.format("%d-%m-%Y").to_string();
-        let url = format!("{COINGECKO_BASE}/coins/{coin_id}/history?date={date_str}&localization=false");
+        let url = format!(
+            "{}/coins/{coin_id}/history?date={date_str}&localization=false",
+            self.base_url
+        );
         let req = self.apply_auth(self.agent.get(&url));
         if let Ok(val) = execute_json(req, "CoinGecko")
             && let Ok(price) = parse_history_snapshot(&val)
@@ -122,7 +134,7 @@ impl CryptoSearchProvider for CoinGeckoClient {
             return Ok(default_crypto_candidates());
         }
         let encoded = q.replace(' ', "%20");
-        let url = format!("{COINGECKO_BASE}/search?query={encoded}");
+        let url = format!("{}/search?query={encoded}", self.base_url);
         let req = self.apply_auth(self.agent.get(&url));
         let val = execute_json(req, "CoinGecko")?;
         Ok(parse_search_results(&val))

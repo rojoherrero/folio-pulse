@@ -1,0 +1,10 @@
+# Mutation testing configuration for `cargo-mutants` (Rust equivalent of PITest).
+# Install: cargo install --locked cargo-mutants
+# Run:     cargo mutants --package folio-pulse-core --offline
+
+exclude_globs = [
+    "crates/folio-pulse-core/src/**/tests.rs",
+    "crates/folio-pulse-desktop/**",
+]
+timeout_multiplier = 4.0
+minimum_test_timeout = 30

@@ -1,5 +1,5 @@
 use crate::domain::dca::{DcaFrequency, DcaPlan};
-use crate::infra::sqlite::db::SqliteDatabase;
+use crate::infra::sqlite::db::{SqliteDatabase, next_hlc_locked};
 use crate::ports::repository::{DcaPlanRepository, RepoError};
 use chrono::NaiveDate;
 use rusqlite::params;
@@ -22,6 +22,7 @@ impl DcaPlanRepository for SqliteDcaPlanRepo {
             .prepare(
                 "SELECT asset_id, enabled, frequency, day_of_month, weekday, anchor_date, amount_eur, roll_to_next_business_day
                  FROM dca_plans
+                 WHERE deleted_hlc IS NULL
                  ORDER BY asset_id ASC",
             )
             .map_err(|e| RepoError::Storage(e.to_string()))?;
@@ -65,9 +66,13 @@ impl DcaPlanRepository for SqliteDcaPlanRepo {
 
     fn upsert_dca_plan(&self, plan: &DcaPlan) -> Result<(), RepoError> {
         let conn = self.db.lock()?;
+        let (device_id, hlc) = next_hlc_locked(&conn)?;
         conn.execute(
-            "INSERT INTO dca_plans (asset_id, enabled, frequency, day_of_month, weekday, anchor_date, amount_eur, roll_to_next_business_day)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+            "INSERT INTO dca_plans (
+                 asset_id, enabled, frequency, day_of_month, weekday, anchor_date, amount_eur,
+                 roll_to_next_business_day, updated_hlc, deleted_hlc, origin_device_id
+             )
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, NULL, ?10)
              ON CONFLICT(asset_id) DO UPDATE SET
                  enabled = excluded.enabled,
                  frequency = excluded.frequency,
@@ -75,7 +80,10 @@ impl DcaPlanRepository for SqliteDcaPlanRepo {
                  weekday = excluded.weekday,
                  anchor_date = excluded.anchor_date,
                  amount_eur = excluded.amount_eur,
-                 roll_to_next_business_day = excluded.roll_to_next_business_day",
+                 roll_to_next_business_day = excluded.roll_to_next_business_day,
+                 updated_hlc = excluded.updated_hlc,
+                 deleted_hlc = NULL,
+                 origin_device_id = excluded.origin_device_id",
             params![
                 plan.asset_id,
                 if plan.enabled { 1_i64 } else { 0_i64 },
@@ -89,6 +97,8 @@ impl DcaPlanRepository for SqliteDcaPlanRepo {
                 } else {
                     0_i64
                 },
+                hlc,
+                device_id,
             ],
         )
         .map_err(|e| RepoError::Storage(e.to_string()))?;
@@ -97,8 +107,14 @@ impl DcaPlanRepository for SqliteDcaPlanRepo {
 
     fn delete_dca_plan(&self, asset_id: &str) -> Result<(), RepoError> {
         let conn = self.db.lock()?;
-        conn.execute("DELETE FROM dca_plans WHERE asset_id = ?1", params![asset_id])
-            .map_err(|e| RepoError::Storage(e.to_string()))?;
+        let (device_id, hlc) = next_hlc_locked(&conn)?;
+        conn.execute(
+            "UPDATE dca_plans
+             SET deleted_hlc = ?1, updated_hlc = ?1, origin_device_id = ?2
+             WHERE asset_id = ?3 AND deleted_hlc IS NULL",
+            params![hlc, device_id, asset_id],
+        )
+        .map_err(|e| RepoError::Storage(e.to_string()))?;
         Ok(())
     }
 }

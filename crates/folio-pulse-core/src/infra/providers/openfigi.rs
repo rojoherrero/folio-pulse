@@ -8,6 +8,7 @@ const OPENFIGI_URL: &str = "https://api.openfigi.com/v3/mapping";
 #[derive(Clone)]
 pub struct OpenFigiClient {
     agent: ureq::Agent,
+    url: String,
 }
 
 impl Default for OpenFigiClient {
@@ -20,7 +21,13 @@ impl OpenFigiClient {
     pub fn new() -> Self {
         Self {
             agent: build_agent(),
+            url: OPENFIGI_URL.to_string(),
         }
+    }
+
+    pub fn with_url(mut self, url: impl Into<String>) -> Self {
+        self.url = url.into();
+        self
     }
 }
 
@@ -33,7 +40,7 @@ impl IsinResolver for OpenFigiClient {
         }]);
         let req = self
             .agent
-            .post(OPENFIGI_URL)
+            .post(&self.url)
             .set("Content-Type", "application/json");
         let val = execute_post_json(req, &body, "OpenFIGI")?;
         parse_openfigi_response(&normalized, &val)

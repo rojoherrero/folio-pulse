@@ -1,5 +1,7 @@
+use crate::infra::sqlite::migrations::apply_sync_migrations;
 use crate::ports::repository::RepoError;
-use rusqlite::Connection;
+use crate::sync::hlc::{current_unix_ms, tick_hlc};
+use rusqlite::{Connection, params};
 use std::path::Path;
 use std::sync::{Arc, Mutex, MutexGuard};
 
@@ -40,7 +42,7 @@ impl SqliteDatabase {
     }
 
     fn init_schema(&self) -> Result<(), RepoError> {
-        let conn = self.lock()?;
+        let mut conn = self.lock()?;
         conn.execute_batch(
             "
             PRAGMA foreign_keys = ON;
@@ -105,6 +107,31 @@ impl SqliteDatabase {
             );
             ",
         )
-        .map_err(|e| RepoError::Storage(format!("init schema: {e}")))
+        .map_err(|e| RepoError::Storage(format!("init schema: {e}")))?;
+
+        apply_sync_migrations(&mut conn)
     }
+}
+
+/// Advances and persists the local HLC on an already-locked SQLite connection,
+/// returning `(local_device_id, new_hlc)`.
+pub fn next_hlc_locked(conn: &Connection) -> Result<(String, String), RepoError> {
+    let (device_id, last_hlc): (String, String) = conn
+        .query_row(
+            "SELECT device_id, last_hlc FROM sync_identity WHERE id = 1",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .map_err(|e| RepoError::Storage(format!("load sync_identity for HLC tick: {e}")))?;
+
+    let new_hlc = tick_hlc(&last_hlc, &device_id, current_unix_ms())
+        .map_err(|e| RepoError::Storage(format!("tick HLC: {e}")))?;
+
+    conn.execute(
+        "UPDATE sync_identity SET last_hlc = ?1 WHERE id = 1",
+        params![&new_hlc],
+    )
+    .map_err(|e| RepoError::Storage(format!("persist HLC: {e}")))?;
+
+    Ok((device_id, new_hlc))
 }

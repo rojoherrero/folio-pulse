@@ -1,5 +1,5 @@
 use crate::domain::asset::{Asset, AssetType};
-use crate::infra::sqlite::db::SqliteDatabase;
+use crate::infra::sqlite::db::{SqliteDatabase, next_hlc_locked};
 use crate::ports::repository::{AssetRepository, RepoError};
 use rusqlite::{OptionalExtension, params};
 
@@ -21,6 +21,7 @@ impl AssetRepository for SqliteAssetRepo {
             .prepare(
                 "SELECT id, name, isin, ticker, exchange, coingecko_id, asset_type, category, ter_pct
                  FROM assets
+                 WHERE deleted_hlc IS NULL
                  ORDER BY name COLLATE NOCASE ASC",
             )
             .map_err(|e| RepoError::Storage(e.to_string()))?;
@@ -41,7 +42,7 @@ impl AssetRepository for SqliteAssetRepo {
         conn.query_row(
             "SELECT id, name, isin, ticker, exchange, coingecko_id, asset_type, category, ter_pct
              FROM assets
-             WHERE id = ?1",
+             WHERE id = ?1 AND deleted_hlc IS NULL",
             params![id],
             row_to_asset,
         )
@@ -51,9 +52,13 @@ impl AssetRepository for SqliteAssetRepo {
 
     fn upsert_asset(&self, asset: &Asset) -> Result<(), RepoError> {
         let conn = self.db.lock()?;
+        let (device_id, hlc) = next_hlc_locked(&conn)?;
         conn.execute(
-            "INSERT INTO assets (id, name, isin, ticker, exchange, coingecko_id, asset_type, category, ter_pct)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
+            "INSERT INTO assets (
+                 id, name, isin, ticker, exchange, coingecko_id, asset_type, category, ter_pct,
+                 updated_hlc, deleted_hlc, origin_device_id
+             )
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, NULL, ?11)
              ON CONFLICT(id) DO UPDATE SET
                  name = excluded.name,
                  isin = excluded.isin,
@@ -62,7 +67,10 @@ impl AssetRepository for SqliteAssetRepo {
                  coingecko_id = excluded.coingecko_id,
                  asset_type = excluded.asset_type,
                  category = excluded.category,
-                 ter_pct = excluded.ter_pct",
+                 ter_pct = excluded.ter_pct,
+                 updated_hlc = excluded.updated_hlc,
+                 deleted_hlc = NULL,
+                 origin_device_id = excluded.origin_device_id",
             params![
                 asset.id,
                 asset.name,
@@ -73,6 +81,8 @@ impl AssetRepository for SqliteAssetRepo {
                 asset.asset_type.as_str(),
                 asset.category,
                 asset.ter_pct,
+                hlc,
+                device_id,
             ],
         )
         .map_err(|e| RepoError::Storage(e.to_string()))?;
@@ -80,9 +90,38 @@ impl AssetRepository for SqliteAssetRepo {
     }
 
     fn delete_asset(&self, id: &str) -> Result<(), RepoError> {
-        let conn = self.db.lock()?;
-        conn.execute("DELETE FROM assets WHERE id = ?1", params![id])
+        let mut conn = self.db.lock()?;
+        let tx = conn
+            .transaction()
             .map_err(|e| RepoError::Storage(e.to_string()))?;
+        let (device_id, hlc) = next_hlc_locked(&tx)?;
+
+        tx.execute(
+            "UPDATE assets
+             SET deleted_hlc = ?1, updated_hlc = ?1, origin_device_id = ?2
+             WHERE id = ?3 AND deleted_hlc IS NULL",
+            params![&hlc, &device_id, id],
+        )
+        .map_err(|e| RepoError::Storage(e.to_string()))?;
+
+        // Propagate soft-deletes to child transactions and DCA plans so peers converge cleanly.
+        tx.execute(
+            "UPDATE transactions
+             SET deleted_hlc = ?1, updated_hlc = ?1, origin_device_id = ?2
+             WHERE asset_id = ?3 AND deleted_hlc IS NULL",
+            params![&hlc, &device_id, id],
+        )
+        .map_err(|e| RepoError::Storage(e.to_string()))?;
+
+        tx.execute(
+            "UPDATE dca_plans
+             SET deleted_hlc = ?1, updated_hlc = ?1, origin_device_id = ?2
+             WHERE asset_id = ?3 AND deleted_hlc IS NULL",
+            params![&hlc, &device_id, id],
+        )
+        .map_err(|e| RepoError::Storage(e.to_string()))?;
+
+        tx.commit().map_err(|e| RepoError::Storage(e.to_string()))?;
         Ok(())
     }
 }
