@@ -106,3 +106,20 @@
 - `cargo clippy --offline --all-targets -- -D warnings`: **0 warnings, 0 errors**
 - `cargo build --offline`: **Success**
 - **Fixed DCA Schedule & KPI card row alignment** (`src/ui/components/dca_banner.rs`, `src/ui/components/kpi_cards.rs`): Replaced `horizontal_wrapped` (which stair-steps multi-line `Frame`s in `egui`) with explicit chunked `horizontal_top` + `Layout::top_down` grids so all cards align cleanly on level rows.
+
+## 2026-12-26 — Milestone 1: Cargo Workspace & Shared Core Extraction
+
+### Summary of Changes
+- **Workspace conversion (`Cargo.toml`)**: Converted `folio-pulse` into a Cargo workspace (`resolver = "2"`) with `[workspace.dependencies]` and two crates:
+  - `crates/folio-pulse-core` — Pure, cross-platform Rust library containing `domain/`, `ports/`, `infra/` (bundled SQLite + Eulerpool/CoinGecko/OpenFIGI providers), `services/portfolio_service/`, and a shared `bootstrap.rs` composition helper (`open_sqlite_portfolio_service` / `build_sqlite_portfolio_service`), with **zero** `egui`, `eframe`, `rfd`, or `dirs` dependencies.
+  - `crates/folio-pulse-desktop` — Linux desktop binary (`[[bin]] name = "folio-pulse"`) containing `ui/`, `worker.rs` (holds `egui::Context`), and `main.rs` (preserves `~/.local/share/folio-pulse/folio_pulse.db` via `default_db_path()`).
+- **Cleaned unused desktop worker items**: Removed dead `WorkerCommand::UpdateAsset` variant and unused `asset_id` field on `WorkerEvent::HistoricalPriceFound` surfaced by binary-crate dead-code analysis.
+- **Separated all inline unit tests**: Extracted all inline `#[cfg(test)] mod tests { ... }` blocks out of production files (`bootstrap.rs`, `money.rs`, `settings_repo.rs`, `dca_repo.rs`, `openfigi.rs`, `eulerpool.rs`, `coingecko.rs`, `file_dialog.rs`) into dedicated test files (`crates/folio-pulse-core/tests/{bootstrap,money,sqlite_repos,providers}_tests.rs` and `crates/folio-pulse-desktop/src/ui/tests.rs`), and codified the **Separated Tests** rule in `AGENTS.md`.
+- **Updated docs**: Refreshed `AGENTS.md` and `README.md` for the workspace layout and `--workspace` verification commands.
+
+### Verification
+- `cargo test --workspace --offline`: **28 passed** (`folio-pulse-core`: 27, `folio-pulse-desktop`: 1), 0 failed
+- `cargo clippy --workspace --all-targets --offline -- -D warnings`: **0 warnings, 0 errors**
+- `cargo build --workspace --offline`: **Success** (`target/debug/folio-pulse`)
+- Core boundary check: **0** `egui`/`eframe`/`rfd`/`dirs` occurrences in `crates/folio-pulse-core/src`
+- Max non-test `.rs` file size: **332 LOC** (≤ 350 LOC ceiling)

@@ -1,11 +1,17 @@
-[package]
-name = "folio-pulse"
+[workspace]
+resolver = "2"
+members = [
+    "crates/folio-pulse-core",
+    "crates/folio-pulse-desktop",
+]
+
+[workspace.package]
 version = "0.1.0"
 edition = "2024"
 license = "MIT"
-description = "Desktop investment portfolio performance tracker for stocks, ETFs, and crypto"
 
-[dependencies]
+[workspace.dependencies]
+folio-pulse-core = { path = "crates/folio-pulse-core" }
 eframe = { version = "0.31", default-features = false, features = ["glow", "wayland", "x11", "default_fonts"] }
 egui = "0.31"
 egui_extras = "0.31"
