@@ -37,17 +37,7 @@ fn sample_etf() -> Asset {
 }
 
 fn sample_btc() -> Asset {
-    Asset {
-        id: "BTC".into(),
-        name: "Bitcoin".into(),
-        isin: None,
-        ticker: "BTC".into(),
-        exchange: "CoinGecko".into(),
-        coingecko_id: Some("bitcoin".into()),
-        asset_type: AssetType::Crypto,
-        category: "Crypto".into(),
-        ter_pct: None,
-    }
+    Asset::bitcoin()
 }
 
 #[test]

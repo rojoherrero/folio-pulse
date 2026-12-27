@@ -1,5 +1,5 @@
 use super::parser::{ColumnMapping, RawCsvTable, parse_flexible_date, parse_flexible_decimal};
-use crate::domain::asset::{Asset, AssetType};
+use crate::domain::asset::{Asset, AssetType, BITCOIN_ASSET_ID, is_bitcoin_symbol};
 use crate::domain::money::is_valid_isin_format;
 use crate::domain::transaction::{NewTransaction, Transaction, TransactionKind};
 use chrono::NaiveDate;
@@ -103,11 +103,23 @@ pub fn evaluate_csv_rows(
             }
         };
 
-        let asset_id = raw_asset.to_ascii_uppercase();
+        let raw_asset_upper = raw_asset.to_ascii_uppercase();
+        let asset_id = if is_bitcoin_symbol(&raw_asset_upper) {
+            BITCOIN_ASSET_ID.to_string()
+        } else {
+            raw_asset_upper
+        };
         if mapping.asset_col.is_none() {
             errors.push("Map the Asset column".to_string());
         } else if asset_id.is_empty() {
-            errors.push("Missing asset ISIN/symbol".to_string());
+            errors.push("Missing asset ISIN or BTC".to_string());
+        } else if !existing_asset_ids.contains(&asset_id)
+            && !is_valid_isin_format(&asset_id)
+            && !is_bitcoin_symbol(&asset_id)
+        {
+            errors.push(format!(
+                "Unsupported asset '{raw_asset}' (use a 12-char European ISIN or BTC)"
+            ));
         }
 
         let kind = match parse_kind(raw_kind) {
@@ -203,24 +215,18 @@ pub fn placeholder_asset(asset_id: &str) -> Asset {
             category: "European ETF".into(),
             ter_pct: None,
         }
+    } else if is_bitcoin_symbol(&normalized) {
+        Asset::bitcoin()
     } else {
-        let (name, cg_id) = match normalized.as_str() {
-            "BTC" | "XBT" => ("Bitcoin".into(), "bitcoin".into()),
-            "ETH" => ("Ethereum".into(), "ethereum".into()),
-            "SOL" => ("Solana".into(), "solana".into()),
-            "ADA" => ("Cardano".into(), "cardano".into()),
-            "XRP" => ("XRP".into(), "ripple".into()),
-            _ => (normalized.clone(), normalized.to_ascii_lowercase()),
-        };
         Asset {
             id: normalized.clone(),
-            name,
+            name: normalized.clone(),
             isin: None,
             ticker: normalized,
-            exchange: "CoinGecko".into(),
-            coingecko_id: Some(cg_id),
-            asset_type: AssetType::Crypto,
-            category: "Crypto".into(),
+            exchange: "Europe".into(),
+            coingecko_id: None,
+            asset_type: AssetType::Etf,
+            category: "European ETF".into(),
             ter_pct: None,
         }
     }

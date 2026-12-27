@@ -99,7 +99,7 @@ pub fn render_csv_import_modal(
                 }
                 if state.resolving_assets {
                     ui.label(
-                        RichText::new("Resolving new ISINs / crypto…")
+                        RichText::new("Resolving new ISINs…")
                             .size(12.0)
                             .color(theme::ACCENT_CYAN),
                     );

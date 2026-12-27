@@ -32,27 +32,11 @@ impl PurchaseModalState {
                     ter_pct: self.ter_pct,
                 })
             }
-            AssetSourceTab::Crypto => {
-                let sym = self.crypto_symbol.trim().to_ascii_uppercase();
-                if sym.is_empty() {
-                    return Err("Please select or enter a cryptocurrency symbol (e.g. BTC).".into());
-                }
-                let name = non_empty_or(&self.crypto_name, &sym);
-                let cg_id = non_empty_or(
-                    &self.coingecko_id.to_ascii_lowercase(),
-                    &sym.to_ascii_lowercase(),
-                );
-                Ok(Asset {
-                    id: sym.clone(),
-                    name,
-                    isin: None,
-                    ticker: sym,
-                    exchange: "CoinGecko".into(),
-                    coingecko_id: Some(cg_id),
-                    asset_type: AssetType::Crypto,
-                    category: "Crypto".into(),
-                    ter_pct: None,
-                })
+            AssetSourceTab::Bitcoin => {
+                let mut btc = Asset::bitcoin();
+                btc.name = non_empty_or(&self.bitcoin_name, "Bitcoin");
+                btc.category = non_empty_or(&self.bitcoin_category, "Bitcoin");
+                Ok(btc)
             }
         }
     }

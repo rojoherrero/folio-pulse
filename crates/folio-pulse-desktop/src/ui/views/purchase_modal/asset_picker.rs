@@ -35,6 +35,8 @@ pub(super) fn render_asset_picker(
                 state.isin_input.clear();
                 state.ticker_input.clear();
                 state.name_input.clear();
+                state.bitcoin_name = "Bitcoin".into();
+                state.bitcoin_category = "Bitcoin".into();
                 state.unit_price_input.clear();
             }
         });
@@ -59,12 +61,12 @@ pub(super) fn render_asset_picker(
             }
             if ui
                 .selectable_label(
-                    state.source_tab == AssetSourceTab::Crypto,
-                    "Cryptocurrency (CoinGecko)",
+                    state.source_tab == AssetSourceTab::Bitcoin,
+                    "Bitcoin (BTC)",
                 )
                 .clicked()
             {
-                state.source_tab = AssetSourceTab::Crypto;
+                state.source_tab = AssetSourceTab::Bitcoin;
             }
         });
         ui.add_space(6.0);
@@ -87,8 +89,8 @@ pub(super) fn render_asset_picker(
         AssetSourceTab::EuropeanEtfEtc => {
             action = render_etf_fields(ui, state);
         }
-        AssetSourceTab::Crypto => {
-            action = render_crypto_fields(ui, state);
+        AssetSourceTab::Bitcoin => {
+            render_bitcoin_fields(ui, state);
         }
     }
 
@@ -117,10 +119,14 @@ fn render_compact_selected_card(ui: &mut Ui, state: &mut PurchaseModalState) {
                                 state.isin_input, state.exchange_input, state.category_input
                             ),
                         ),
-                        AssetSourceTab::Crypto => (
-                            state.crypto_symbol.clone(),
-                            state.crypto_name.clone(),
-                            format!("Crypto · CoinGecko ({})", state.coingecko_id),
+                        AssetSourceTab::Bitcoin => (
+                            "BTC".to_string(),
+                            if state.bitcoin_name.trim().is_empty() {
+                                "Bitcoin".to_string()
+                            } else {
+                                state.bitcoin_name.clone()
+                            },
+                            "Bitcoin · CoinGecko (EUR)".to_string(),
                         ),
                     };
                     ui.label(
@@ -211,63 +217,47 @@ fn render_etf_fields(ui: &mut Ui, state: &mut PurchaseModalState) -> PurchaseMod
     action
 }
 
-fn render_crypto_fields(ui: &mut Ui, state: &mut PurchaseModalState) -> PurchaseModalAction {
-    let mut action = PurchaseModalAction::None;
-    ui.horizontal(|ui| {
-        ui.label("Search:");
-        ui.add(
-            egui::TextEdit::singleline(&mut state.crypto_query)
-                .desired_width(190.0)
-                .hint_text("bitcoin, eth, sol…"),
-        );
-        if ui
-            .add_enabled(
-                !state.searching_crypto,
-                egui::Button::new(if state.searching_crypto {
-                    "Searching…"
-                } else {
-                    "Search CoinGecko"
-                }),
-            )
-            .clicked()
-        {
-            state.searching_crypto = true;
-            action = PurchaseModalAction::SearchCrypto(state.crypto_query.clone());
-        }
-    });
-
-    ui.horizontal_wrapped(|ui| {
-        for cand in &state.crypto_results {
-            let selected = state.coingecko_id == cand.coingecko_id;
-            if ui
-                .selectable_label(selected, format!("{} ({})", cand.symbol, cand.name))
-                .clicked()
-            {
-                state.crypto_symbol = cand.symbol.clone();
-                state.crypto_name = cand.name.clone();
-                state.coingecko_id = cand.coingecko_id.clone();
-            }
-        }
-    });
-
-    egui::Grid::new("crypto_asset_grid")
-        .num_columns(2)
-        .spacing([12.0, 6.0])
+fn render_bitcoin_fields(ui: &mut Ui, state: &mut PurchaseModalState) {
+    egui::Frame::new()
+        .fill(theme::BG_ELEVATED)
+        .stroke(Stroke::new(1.0_f32, theme::BORDER_SUBTLE))
+        .corner_radius(CornerRadius::same(8))
+        .inner_margin(Margin::symmetric(12, 8))
         .show(ui, |ui| {
-            ui.label("Symbol / Name:");
             ui.horizontal(|ui| {
-                ui.add(egui::TextEdit::singleline(&mut state.crypto_symbol).desired_width(80.0));
-                ui.add(egui::TextEdit::singleline(&mut state.crypto_name).desired_width(160.0));
+                ui.label(
+                    RichText::new("BTC")
+                        .strong()
+                        .size(13.5)
+                        .color(egui::Color32::from_rgb(247, 147, 26)),
+                );
+                ui.label(
+                    RichText::new("· Bitcoin · CoinGecko (EUR)")
+                        .size(12.0)
+                        .color(theme::TEXT_MUTED),
+                );
             });
+        });
+
+    ui.add_space(6.0);
+    egui::Grid::new("bitcoin_asset_grid")
+        .num_columns(2)
+        .spacing([12.0, 8.0])
+        .show(ui, |ui| {
+            ui.label("Display Name:");
+            ui.add(
+                egui::TextEdit::singleline(&mut state.bitcoin_name)
+                    .desired_width(220.0)
+                    .hint_text("Bitcoin"),
+            );
             ui.end_row();
 
-            ui.label("CoinGecko ID:");
+            ui.label("Category:");
             ui.add(
-                egui::TextEdit::singleline(&mut state.coingecko_id)
-                    .desired_width(180.0)
-                    .hint_text("bitcoin"),
+                egui::TextEdit::singleline(&mut state.bitcoin_category)
+                    .desired_width(220.0)
+                    .hint_text("Bitcoin"),
             );
             ui.end_row();
         });
-    action
 }

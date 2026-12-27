@@ -1,4 +1,4 @@
-use crate::domain::asset::{Asset, CryptoCandidate, IsinResolution};
+use crate::domain::asset::{Asset, IsinResolution};
 use crate::domain::quote::{PricePoint, Quote};
 use chrono::NaiveDate;
 use thiserror::Error;
@@ -21,11 +21,6 @@ pub enum ProviderError {
 /// Resolves an ISIN into a European ETF/ETC candidate (name, ticker, exchange, category).
 pub trait IsinResolver: Send + Sync {
     fn resolve_isin(&self, isin: &str) -> Result<IsinResolution, ProviderError>;
-}
-
-/// Searches cryptocurrencies (e.g. BTC -> bitcoin).
-pub trait CryptoSearchProvider: Send + Sync {
-    fn search_crypto(&self, query: &str) -> Result<Vec<CryptoCandidate>, ProviderError>;
 }
 
 /// Fetches EUR live quotes and historical EUR daily prices for an asset.

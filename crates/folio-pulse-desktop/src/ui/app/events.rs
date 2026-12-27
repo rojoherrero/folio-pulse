@@ -63,9 +63,6 @@ impl FolioPulseApp {
                 WorkerEvent::IsinResolved(res) => {
                     self.purchase_modal.apply_isin_resolution(res);
                 }
-                WorkerEvent::CryptoSearched(res) => {
-                    self.purchase_modal.apply_crypto_results(res);
-                }
                 WorkerEvent::HistoricalPriceFound {
                     requested_date,
                     result,
@@ -118,7 +115,6 @@ impl FolioPulseApp {
                 WorkerEvent::Error(err) => {
                     self.is_refreshing = false;
                     self.purchase_modal.looking_up_isin = false;
-                    self.purchase_modal.searching_crypto = false;
                     self.purchase_modal.looking_up_price = false;
                     self.csv_modal.importing = false;
                     if self.purchase_modal.open {

@@ -4,16 +4,14 @@ mod market_refresh;
 #[cfg(test)]
 mod tests;
 
-use crate::domain::asset::{Asset, CryptoCandidate, IsinResolution};
+use crate::domain::asset::{Asset, IsinResolution};
 use crate::domain::dca::{
     BuyChartMarker, DcaPlan, DcaScheduleItem, build_buy_markers, evaluate_dca_schedules,
 };
 use crate::domain::portfolio::{PortfolioSummary, PortfolioValuationEngine};
 use crate::domain::quote::PricePoint;
 use crate::domain::transaction::{NewTransaction, PurchaseInputMode, Transaction, TransactionKind};
-use crate::ports::market_data::{
-    CryptoSearchProvider, IsinResolver, MarketDataProvider, ProviderError,
-};
+use crate::ports::market_data::{IsinResolver, MarketDataProvider, ProviderError};
 use crate::ports::repository::{
     AppSettings, AssetRepository, DcaPlanRepository, PriceCacheRepository, RepoError,
     SettingsRepository, TransactionRepository,
@@ -80,7 +78,6 @@ pub struct PortfolioService {
     pub(super) settings: Arc<dyn SettingsRepository>,
     pub(super) market: Arc<dyn MarketDataProvider>,
     pub(super) isin_resolver: Arc<dyn IsinResolver>,
-    pub(super) crypto_search: Arc<dyn CryptoSearchProvider>,
     pub(super) on_settings_updated: Option<SettingsUpdatedCallback>,
 }
 
@@ -94,7 +91,6 @@ impl PortfolioService {
         settings: Arc<dyn SettingsRepository>,
         market: Arc<dyn MarketDataProvider>,
         isin_resolver: Arc<dyn IsinResolver>,
-        crypto_search: Arc<dyn CryptoSearchProvider>,
         on_settings_updated: Option<SettingsUpdatedCallback>,
     ) -> Self {
         Self {
@@ -105,7 +101,6 @@ impl PortfolioService {
             settings,
             market,
             isin_resolver,
-            crypto_search,
             on_settings_updated,
         }
     }
@@ -143,10 +138,6 @@ impl PortfolioService {
             ));
         }
         Ok(self.isin_resolver.resolve_isin(&trimmed)?)
-    }
-
-    pub fn search_crypto(&self, query: &str) -> Result<Vec<CryptoCandidate>, ServiceError> {
-        Ok(self.crypto_search.search_crypto(query)?)
     }
 
     pub fn record_transaction(

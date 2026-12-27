@@ -1,14 +1,13 @@
-use folio_pulse_core::domain::asset::{Asset, AssetType, CryptoCandidate, IsinResolution};
+use folio_pulse_core::domain::asset::{Asset, AssetType, IsinResolution};
 use folio_pulse_core::domain::money::format_eur;
 use folio_pulse_core::domain::quote::PricePoint;
 use folio_pulse_core::domain::transaction::{PurchaseInputMode, TransactionKind};
-use folio_pulse_core::infra::providers::coingecko::default_crypto_candidates;
 use chrono::{NaiveDate, Utc};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AssetSourceTab {
     EuropeanEtfEtc,
-    Crypto,
+    Bitcoin,
 }
 
 pub struct PurchaseModalState {
@@ -27,11 +26,8 @@ pub struct PurchaseModalState {
     pub category_input: String,
     pub ter_pct: Option<f64>,
 
-    pub crypto_query: String,
-    pub crypto_symbol: String,
-    pub crypto_name: String,
-    pub coingecko_id: String,
-    pub crypto_results: Vec<CryptoCandidate>,
+    pub bitcoin_name: String,
+    pub bitcoin_category: String,
 
     pub kind: TransactionKind,
     pub date_input: String,
@@ -42,7 +38,6 @@ pub struct PurchaseModalState {
     pub notes_input: String,
 
     pub looking_up_isin: bool,
-    pub searching_crypto: bool,
     pub looking_up_price: bool,
     pub info_message: Option<String>,
     pub error_message: Option<String>,
@@ -64,11 +59,8 @@ impl Default for PurchaseModalState {
             asset_type: AssetType::Etf,
             category_input: "Global Equity".into(),
             ter_pct: None,
-            crypto_query: String::new(),
-            crypto_symbol: "BTC".into(),
-            crypto_name: "Bitcoin".into(),
-            coingecko_id: "bitcoin".into(),
-            crypto_results: default_crypto_candidates(),
+            bitcoin_name: "Bitcoin".into(),
+            bitcoin_category: "Bitcoin".into(),
             kind: TransactionKind::Buy,
             date_input: Utc::now().date_naive().format("%Y-%m-%d").to_string(),
             input_mode: PurchaseInputMode::ByEurAmount,
@@ -77,7 +69,6 @@ impl Default for PurchaseModalState {
             fee_input: "0".into(),
             notes_input: String::new(),
             looking_up_isin: false,
-            searching_crypto: false,
             looking_up_price: false,
             info_message: None,
             error_message: None,
@@ -141,15 +132,10 @@ impl PurchaseModalState {
         self.info_message = None;
         self.unit_price_input.clear();
 
-        if asset.asset_type.is_crypto() {
-            self.source_tab = AssetSourceTab::Crypto;
-            self.crypto_symbol = asset.ticker.clone();
-            self.crypto_name = asset.name.clone();
-            self.coingecko_id = asset
-                .coingecko_id
-                .clone()
-                .unwrap_or_else(|| asset.ticker.to_ascii_lowercase());
-            self.category_input = asset.category.clone();
+        if asset.asset_type.is_bitcoin() {
+            self.source_tab = AssetSourceTab::Bitcoin;
+            self.bitcoin_name = asset.name.clone();
+            self.bitcoin_category = asset.category.clone();
         } else {
             self.source_tab = AssetSourceTab::EuropeanEtfEtc;
             self.isin_input = asset.isin.clone().unwrap_or_else(|| asset.id.clone());
@@ -181,19 +167,6 @@ impl PurchaseModalState {
                 self.error_message = Some(format!(
                     "ISIN lookup failed ({err}). You can still fill in the name & ticker manually."
                 ));
-            }
-        }
-    }
-
-    pub fn apply_crypto_results(&mut self, res: Result<Vec<CryptoCandidate>, String>) {
-        self.searching_crypto = false;
-        match res {
-            Ok(list) => {
-                self.crypto_results = list;
-                self.error_message = None;
-            }
-            Err(err) => {
-                self.error_message = Some(format!("CoinGecko search failed: {err}"));
             }
         }
     }

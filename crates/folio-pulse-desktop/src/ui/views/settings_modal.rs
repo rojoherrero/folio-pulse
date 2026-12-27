@@ -128,7 +128,7 @@ pub fn render_settings_modal(
             ui.add_space(4.0);
             ui.label(
                 RichText::new(
-                    "Market data attribution: European ETF/ETC prices powered by Eulerpool · ISIN mapping by OpenFIGI · Crypto prices by CoinGecko.",
+                    "Market data attribution: European ETF/ETC prices powered by Eulerpool · ISIN mapping by OpenFIGI · Bitcoin prices by CoinGecko.",
                 )
                 .size(11.0)
                 .color(theme::TEXT_MUTED),

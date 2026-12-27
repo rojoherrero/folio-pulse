@@ -1,4 +1,4 @@
-use folio_pulse_core::domain::asset::{Asset, CryptoCandidate, IsinResolution};
+use folio_pulse_core::domain::asset::{Asset, IsinResolution};
 use folio_pulse_core::domain::dca::DcaPlan;
 use folio_pulse_core::domain::quote::PricePoint;
 use folio_pulse_core::domain::transaction::NewTransaction;
@@ -17,7 +17,6 @@ pub enum WorkerCommand {
     LoadDashboard,
     RefreshMarketData { force: bool },
     ResolveIsin(String),
-    SearchCrypto(String),
     LookupHistoricalPrice { asset: Asset, date: NaiveDate },
     RecordTransaction(RecordTransactionRequest),
     DeleteTransaction(i64),
@@ -46,7 +45,6 @@ pub enum WorkerEvent {
         warnings: Vec<String>,
     },
     IsinResolved(Result<IsinResolution, String>),
-    CryptoSearched(Result<Vec<CryptoCandidate>, String>),
     HistoricalPriceFound {
         requested_date: NaiveDate,
         result: Result<PricePoint, String>,
@@ -135,9 +133,6 @@ fn handle_command(service: &PortfolioService, cmd: WorkerCommand) -> WorkerEvent
         },
         WorkerCommand::ResolveIsin(isin) => {
             WorkerEvent::IsinResolved(service.resolve_isin(&isin).map_err(|e| e.to_string()))
-        }
-        WorkerCommand::SearchCrypto(query) => {
-            WorkerEvent::CryptoSearched(service.search_crypto(&query).map_err(|e| e.to_string()))
         }
         WorkerCommand::LookupHistoricalPrice { asset, date } => {
             let result = service

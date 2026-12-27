@@ -118,21 +118,23 @@ fn sqlite_repositories_roundtrip() {
 fn sqlite_dca_plan_repo_crud_roundtrip() {
     let db = SqliteDatabase::open_in_memory().unwrap();
     let asset_repo = SqliteAssetRepo::new(db.clone());
-    let dca_repo = SqliteDcaPlanRepo::new(db);
+    let dca_repo = SqliteDcaPlanRepo::new(db.clone());
 
-    asset_repo
-        .upsert_asset(&Asset {
-            id: "BTC".into(),
-            name: "Bitcoin".into(),
-            isin: None,
-            ticker: "BTC".into(),
-            exchange: "CoinGecko".into(),
-            coingecko_id: Some("bitcoin".into()),
-            asset_type: AssetType::Crypto,
-            category: "Crypto".into(),
-            ter_pct: None,
-        })
+    asset_repo.upsert_asset(&Asset::bitcoin()).unwrap();
+
+    // Verify legacy DB row with asset_type='Crypto' loads cleanly as AssetType::Bitcoin.
+    {
+        let conn = db.lock().unwrap();
+        conn.execute(
+            "UPDATE assets SET asset_type = 'Crypto' WHERE id = 'BTC'",
+            [],
+        )
         .unwrap();
+    }
+    assert_eq!(
+        asset_repo.get_asset("BTC").unwrap().unwrap().asset_type,
+        AssetType::Bitcoin
+    );
 
     let plan = DcaPlan {
         asset_id: "BTC".into(),

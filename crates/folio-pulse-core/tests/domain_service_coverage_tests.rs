@@ -1,6 +1,8 @@
 use chrono::NaiveDate;
 use folio_pulse_core::bootstrap::build_sqlite_portfolio_service;
-use folio_pulse_core::domain::asset::{Asset, AssetType};
+use folio_pulse_core::domain::asset::{
+    Asset, AssetType, BITCOIN_ASSET_ID, BITCOIN_COINGECKO_ID, is_bitcoin_symbol,
+};
 use folio_pulse_core::domain::dca::{DcaFrequency, DcaPlan};
 use folio_pulse_core::domain::quote::{PricePoint, Quote};
 use folio_pulse_core::domain::transaction::{PurchaseInputMode, Transaction, TransactionKind};
@@ -23,10 +25,53 @@ fn asset_transaction_and_dca_plan_formatting_helpers() {
         ter_pct: Some(0.2),
     };
     assert_eq!(asset.display_code(), "EUNL");
+    assert_eq!(AssetType::Etf.to_string(), "ETF");
     assert_eq!(AssetType::Etc.to_string(), "ETC");
+    assert_eq!(AssetType::Bitcoin.to_string(), "Bitcoin");
     assert_eq!(AssetType::from_db_str("etc"), AssetType::Etc);
-    assert_eq!(AssetType::from_db_str("crypto"), AssetType::Crypto);
-    assert!(AssetType::Crypto.is_crypto());
+    assert_eq!(AssetType::from_db_str("crypto"), AssetType::Bitcoin);
+    assert_eq!(AssetType::from_db_str("bitcoin"), AssetType::Bitcoin);
+    assert_eq!(AssetType::from_db_str("btc"), AssetType::Bitcoin);
+    assert_eq!(AssetType::from_db_str("etf"), AssetType::Etf);
+    assert!(AssetType::Bitcoin.is_bitcoin());
+    assert!(!AssetType::Etf.is_bitcoin());
+    assert!(!AssetType::Etc.is_bitcoin());
+
+    // Serde roundtrip + legacy "Crypto" alias
+    assert_eq!(
+        serde_json::from_str::<AssetType>("\"Crypto\"").unwrap(),
+        AssetType::Bitcoin
+    );
+    assert_eq!(
+        serde_json::from_str::<AssetType>("\"Bitcoin\"").unwrap(),
+        AssetType::Bitcoin
+    );
+    assert_eq!(
+        serde_json::to_string(&AssetType::Bitcoin).unwrap(),
+        "\"Bitcoin\""
+    );
+
+    // Bitcoin canonical constructor & symbol helper
+    let btc = Asset::bitcoin();
+    assert_eq!(btc.id, BITCOIN_ASSET_ID);
+    assert_eq!(btc.name, "Bitcoin");
+    assert_eq!(btc.isin, None);
+    assert_eq!(btc.ticker, BITCOIN_ASSET_ID);
+    assert_eq!(btc.exchange, "CoinGecko");
+    assert_eq!(btc.coingecko_id.as_deref(), Some(BITCOIN_COINGECKO_ID));
+    assert_eq!(btc.asset_type, AssetType::Bitcoin);
+    assert_eq!(btc.category, "Bitcoin");
+    assert_eq!(btc.ter_pct, None);
+
+    assert!(is_bitcoin_symbol("BTC"));
+    assert!(is_bitcoin_symbol("btc"));
+    assert!(is_bitcoin_symbol(" XBT "));
+    assert!(is_bitcoin_symbol("Bitcoin"));
+    assert!(!is_bitcoin_symbol("ETH"));
+    assert!(!is_bitcoin_symbol("SOL"));
+    assert!(!is_bitcoin_symbol(""));
+    assert!(!is_bitcoin_symbol("IE00B4L5Y983"));
+
     asset.ticker.clear();
     assert_eq!(asset.display_code(), "IE00B4L5Y983");
 
@@ -86,17 +131,7 @@ fn portfolio_service_crud_settings_and_price_cache_all_queries() {
     let service = build_sqlite_portfolio_service(db.clone());
     let cache = SqlitePriceCacheRepo::new(db);
 
-    let asset = Asset {
-        id: "BTC".into(),
-        name: "Bitcoin".into(),
-        isin: None,
-        ticker: "BTC".into(),
-        exchange: "CoinGecko".into(),
-        coingecko_id: Some("bitcoin".into()),
-        asset_type: AssetType::Crypto,
-        category: "Crypto".into(),
-        ter_pct: None,
-    };
+    let asset = Asset::bitcoin();
 
     let d1 = NaiveDate::from_ymd_opt(2026, 2, 10).unwrap();
     let dash = service

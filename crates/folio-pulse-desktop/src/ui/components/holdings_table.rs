@@ -135,8 +135,8 @@ pub fn render_holdings_table(
                                 folio_pulse_core::domain::asset::AssetType::Etc => {
                                     Color32::from_rgba_unmultiplied(245, 158, 11, 45)
                                 }
-                                folio_pulse_core::domain::asset::AssetType::Crypto => {
-                                    Color32::from_rgba_unmultiplied(139, 92, 246, 50)
+                                folio_pulse_core::domain::asset::AssetType::Bitcoin => {
+                                    Color32::from_rgba_unmultiplied(247, 147, 26, 55)
                                 }
                             };
                             egui::Frame::new()

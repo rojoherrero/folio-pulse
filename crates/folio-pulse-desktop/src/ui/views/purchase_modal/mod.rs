@@ -13,7 +13,6 @@ use egui::{Context, Window};
 pub enum PurchaseModalAction {
     None,
     ResolveIsin(String),
-    SearchCrypto(String),
     LookupPrice { asset: Asset, date: NaiveDate },
     Submit {
         request: RecordTransactionRequest,

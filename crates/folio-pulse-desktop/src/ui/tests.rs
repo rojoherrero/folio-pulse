@@ -166,3 +166,34 @@ fn sync_modal_state_defaults_api_key_sharing_off_and_formats_reports() {
     };
     assert!(format_sync_report_summary(&active_report).contains("pulled 2"));
 }
+
+#[test]
+fn purchase_modal_bitcoin_tab_fixes_btc_identity_and_preserves_editable_labels() {
+    use crate::ui::views::purchase_modal::{AssetSourceTab, PurchaseModalState};
+    use folio_pulse_core::domain::asset::{Asset, AssetType};
+
+    let mut modal = PurchaseModalState::default();
+    modal.open_fresh();
+    modal.source_tab = AssetSourceTab::Bitcoin;
+    modal.bitcoin_name = "Bitcoin Cold Storage".into();
+    modal.bitcoin_category = "Store of Value".into();
+
+    let built = modal.build_asset().expect("valid Bitcoin asset");
+    assert_eq!(built.id, "BTC");
+    assert_eq!(built.ticker, "BTC");
+    assert_eq!(built.coingecko_id.as_deref(), Some("bitcoin"));
+    assert_eq!(built.asset_type, AssetType::Bitcoin);
+    assert_eq!(built.name, "Bitcoin Cold Storage");
+    assert_eq!(built.category, "Store of Value");
+
+    // Blank inputs fall back cleanly to "Bitcoin"
+    modal.bitcoin_name = "   ".into();
+    modal.bitcoin_category.clear();
+    assert_eq!(modal.build_asset().unwrap(), Asset::bitcoin());
+
+    // Selecting existing Bitcoin asset activates Bitcoin tab
+    modal.open_for_asset(&built);
+    assert_eq!(modal.source_tab, AssetSourceTab::Bitcoin);
+    assert_eq!(modal.bitcoin_name, "Bitcoin Cold Storage");
+    assert_eq!(modal.bitcoin_category, "Store of Value");
+}

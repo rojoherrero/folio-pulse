@@ -1,5 +1,5 @@
 use super::*;
-use crate::domain::asset::{Asset, AssetType, CryptoCandidate, IsinResolution};
+use crate::domain::asset::{Asset, AssetType, IsinResolution};
 use crate::domain::dca::{DcaFrequency, DcaPlan};
 use crate::domain::quote::{PricePoint, Quote};
 use crate::infra::sqlite::asset_repo::SqliteAssetRepo;
@@ -14,6 +14,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 struct FakeMarket {
     price_eur: f64,
     quote_calls: AtomicUsize,
+    isin_calls: AtomicUsize,
 }
 
 impl FakeMarket {
@@ -21,6 +22,7 @@ impl FakeMarket {
         Self {
             price_eur,
             quote_calls: AtomicUsize::new(0),
+            isin_calls: AtomicUsize::new(0),
         }
     }
 }
@@ -63,6 +65,10 @@ impl MarketDataProvider for FakeMarket {
 
 impl IsinResolver for FakeMarket {
     fn resolve_isin(&self, isin: &str) -> Result<IsinResolution, ProviderError> {
+        self.isin_calls.fetch_add(1, Ordering::SeqCst);
+        if isin == "DE0000000000" {
+            return Err(ProviderError::NotFound(isin.into()));
+        }
         Ok(IsinResolution {
             isin: isin.into(),
             name: "Test UCITS ETF".into(),
@@ -72,12 +78,6 @@ impl IsinResolver for FakeMarket {
             category: "Global Equity".into(),
             ter_pct: Some(0.2),
         })
-    }
-}
-
-impl CryptoSearchProvider for FakeMarket {
-    fn search_crypto(&self, _query: &str) -> Result<Vec<CryptoCandidate>, ProviderError> {
-        Ok(vec![])
     }
 }
 
@@ -91,7 +91,6 @@ fn make_service(price: f64) -> (PortfolioService, Arc<SqliteAssetRepo>, Arc<Fake
         Arc::new(SqlitePriceCacheRepo::new(db.clone())),
         Arc::new(SqliteDcaPlanRepo::new(db.clone())),
         Arc::new(SqliteSettingsRepo::new(db)),
-        fake.clone(),
         fake.clone(),
         fake.clone(),
         None,
@@ -148,16 +147,31 @@ fn records_purchase_by_eur_amount_and_respects_cache_ttl() {
 
 #[test]
 fn resolves_and_imports_csv_transactions_batch() {
-    let (service, _, _) = make_service(115.0);
+    let (service, asset_repo, fake) = make_service(115.0);
 
-    let resolved = service.resolve_csv_assets(&["IE00B4L5Y983".into(), "BTC".into()]);
-    assert_eq!(resolved.len(), 2);
+    // BTC/XBT resolve offline without ISIN calls; altcoins are ignored; failed ISIN falls back to placeholder.
+    let resolved = service.resolve_csv_assets(&[
+        "  ".into(),
+        "IE00B4L5Y983".into(),
+        "DE0000000000".into(),
+        "XBT".into(),
+        "BTC".into(),
+        "ETH".into(),
+        "SOL".into(),
+    ]);
+    assert_eq!(resolved.len(), 3);
     assert_eq!(resolved["IE00B4L5Y983"].name, "Test UCITS ETF");
-    assert_eq!(resolved["BTC"].name, "Bitcoin");
+    assert_eq!(resolved["DE0000000000"].id, "DE0000000000");
+    assert_eq!(resolved["DE0000000000"].asset_type, AssetType::Etf);
+    assert_eq!(resolved["BTC"], Asset::bitcoin());
+    assert!(!resolved.contains_key("XBT"));
+    assert!(!resolved.contains_key("ETH"));
+    assert!(!resolved.contains_key("SOL"));
+    assert_eq!(fake.isin_calls.load(Ordering::SeqCst), 2);
 
     let report = service
         .import_csv_transactions(
-            resolved.into_values().collect(),
+            vec![resolved["IE00B4L5Y983"].clone(), resolved["BTC"].clone()],
             vec![
                 NewTransaction {
                     asset_id: "IE00B4L5Y983".into(),
@@ -185,6 +199,33 @@ fn resolves_and_imports_csv_transactions_batch() {
     assert_eq!(report.new_assets_count, 2);
     assert_eq!(report.data.transactions.len(), 2);
     assert_eq!(report.data.assets.len(), 2);
+
+    // Existing DB asset is returned without hitting ISIN resolver
+    let mut custom_btc = Asset::bitcoin();
+    custom_btc.name = "Cold Storage BTC".into();
+    asset_repo.upsert_asset(&custom_btc).unwrap();
+    let again = service.resolve_csv_assets(&["xbt".into(), "IE00B4L5Y983".into()]);
+    assert_eq!(again["BTC"].name, "Cold Storage BTC");
+    assert_eq!(again["IE00B4L5Y983"].name, "Test UCITS ETF");
+    assert_eq!(fake.isin_calls.load(Ordering::SeqCst), 2);
+
+    // Importing a transaction whose asset wasn't pre-supplied auto-creates placeholder asset
+    let fallback_report = service
+        .import_csv_transactions(
+            vec![],
+            vec![NewTransaction {
+                asset_id: "LU0290358497".into(),
+                kind: TransactionKind::Buy,
+                date: NaiveDate::from_ymd_opt(2026, 2, 3).unwrap(),
+                quantity: 1.0,
+                unit_price_eur: 140.0,
+                fee_eur: 0.0,
+                notes: "Auto placeholder".into(),
+            }],
+        )
+        .unwrap();
+    assert_eq!(fallback_report.imported_count, 1);
+    assert_eq!(fallback_report.new_assets_count, 1);
 }
 
 #[test]

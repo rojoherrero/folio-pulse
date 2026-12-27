@@ -144,17 +144,7 @@ fn live_remote_purchase_resurrects_older_tombstoned_asset_and_freshest_quote_win
     let cache_repo = SqlitePriceCacheRepo::new(db.clone());
     let sync_store = SqliteSyncStore::new(db);
 
-    let btc = Asset {
-        id: "BTC".into(),
-        name: "Bitcoin".into(),
-        isin: None,
-        ticker: "BTC".into(),
-        exchange: "CoinGecko".into(),
-        coingecko_id: Some("bitcoin".into()),
-        asset_type: AssetType::Crypto,
-        category: "Crypto".into(),
-        ter_pct: None,
-    };
+    let btc = Asset::bitcoin();
     asset_repo.upsert_asset(&btc).unwrap();
     dca_repo
         .upsert_dca_plan(&DcaPlan {
@@ -441,17 +431,7 @@ fn extract_preserves_max_hlc_max_fetched_dca_booleans_and_apply_counts_accuracy(
     let cache_repo = SqlitePriceCacheRepo::new(db.clone());
     let store = SqliteSyncStore::new(db.clone());
 
-    let asset = Asset {
-        id: "BTC".into(),
-        name: "Bitcoin".into(),
-        isin: None,
-        ticker: "BTC".into(),
-        exchange: "CoinGecko".into(),
-        coingecko_id: Some("bitcoin".into()),
-        asset_type: AssetType::Crypto,
-        category: "Crypto".into(),
-        ter_pct: None,
-    };
+    let asset = Asset::bitcoin();
     asset_repo.upsert_asset(&asset).unwrap();
     // Explicitly false booleans to catch `!= 0` -> `== 0` mutants in query_dca_deltas!
     dca_repo

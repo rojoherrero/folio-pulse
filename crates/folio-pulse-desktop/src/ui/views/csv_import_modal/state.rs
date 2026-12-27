@@ -86,7 +86,8 @@ fn collect_unknown_ids(
     let mut seen = HashSet::new();
     let mut out = Vec::new();
     for r in rows {
-        if r.is_new_asset
+        if !r.status.is_error()
+            && r.is_new_asset
             && !r.asset_id.is_empty()
             && !already_resolved.contains_key(&r.asset_id)
             && seen.insert(r.asset_id.clone())

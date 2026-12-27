@@ -74,9 +74,8 @@ pub fn build_sqlite_portfolio_service(db: SqliteDatabase) -> Arc<PortfolioServic
         cache_repo,
         dca_repo,
         settings_repo,
-        market_provider.clone(),
-        isin_resolver,
         market_provider,
+        isin_resolver,
         Some(on_settings_updated),
     ))
 }

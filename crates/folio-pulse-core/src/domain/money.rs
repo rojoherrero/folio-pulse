@@ -32,7 +32,7 @@ pub fn format_signed_pct(pct: f64) -> String {
     }
 }
 
-/// Formats asset quantity cleanly: keeps up to 6 significant fractional digits for crypto/fractional shares.
+/// Formats asset quantity cleanly: keeps up to 6 significant fractional digits for Bitcoin/fractional shares.
 pub fn format_quantity(qty: f64) -> String {
     if (qty - qty.round()).abs() < 1e-6 {
         format!("{}", qty.round() as i64)

@@ -176,3 +176,30 @@
 - `cargo llvm-cov -p folio-pulse-core --offline --summary-only --fail-under-lines 85`: **85.87% line coverage** (PASS)
 - `cargo mutants -p folio-pulse-core --cargo-arg=--offline` on modified core files (`settings_repo.rs`, `bootstrap.rs`, `server_handlers.rs`): **100% of Milestone 3 core additions killed** (0 missed in `settings_repo.rs` & `bootstrap.rs`; 19/23 viable killed overall on those 3 files)
 - Core boundary, separated-tests & LOC audit: **0** desktop/UI/mDNS/QR/if-addrs deps in `folio-pulse-core`; **0** inline `mod tests {` blocks; max non-test file **327 LOC** (≤ 350 LOC)
+
+## 2026-12-27 — Bitcoin-Only Scope Refactor (Remove General Altcoin Support)
+
+### Summary of Changes
+- **Domain (`crates/folio-pulse-core/src/domain/asset.rs`, `money.rs`)**:
+  - Renamed `AssetType::Crypto` → `AssetType::Bitcoin` with `#[serde(alias = "Crypto")]` and `AssetType::from_db_str` mapping `"BITCOIN" | "BTC" | "CRYPTO"` → `AssetType::Bitcoin` for 100% backwards compatibility with existing SQLite databases and sync peers.
+  - Renamed `is_crypto()` → `is_bitcoin()`, added `BITCOIN_ASSET_ID` (`"BTC"`), `BITCOIN_COINGECKO_ID` (`"bitcoin"`), `is_bitcoin_symbol` (`BTC`/`XBT`/`BITCOIN`, case-insensitive), and `Asset::bitcoin()`, and removed `CryptoCandidate`.
+- **Market Data Ports & Providers (`ports/market_data.rs`, `infra/providers/{coingecko,composite}.rs`)**:
+  - Removed `CryptoSearchProvider`, `default_crypto_candidates`, `parse_search_results`, and altcoin symbol mapping.
+  - Added `bitcoin_coin_id(asset)` enforcing that `CoinGeckoClient` strictly queries `bitcoin` in EUR for `AssetType::Bitcoin` and returns `ProviderError::NotFound` for non-Bitcoin assets.
+- **CSV Import & Services (`domain/csv_import/evaluator.rs`, `services/portfolio_service/{mod,csv_ops}.rs`, `bootstrap.rs`)**:
+  - Normalized Bitcoin CSV symbols (`BTC`/`XBT`/`Bitcoin`) to `"BTC"` and resolved them offline to `Asset::bitcoin()` without network calls.
+  - Flagged unsupported non-ISIN, non-BTC symbols (such as altcoins `ETH`, `SOL`) as `CsvRowStatus::Error` in CSV evaluation and skipped them in `resolve_csv_assets` (while still accepting existing DB asset IDs).
+  - Removed `crypto_search` dependency and `search_crypto()` from `PortfolioService` and `bootstrap.rs`.
+- **Desktop UI & Worker (`crates/folio-pulse-desktop/`)**:
+  - Removed `WorkerCommand::SearchCrypto`, `WorkerEvent::CryptoSearched`, and `PurchaseModalAction::SearchCrypto`.
+  - Replaced the Cryptocurrency search tab in `purchase_modal` with a clean **Bitcoin (BTC)** tab (`BTC · CoinGecko (EUR)` with editable Display Name and Category, zero altcoin search or CoinGecko ID field).
+  - Updated Holdings badge color for `AssetType::Bitcoin` to Bitcoin orange (`rgb(247, 147, 26)`), and updated copy across Dashboard, Settings, CSV Import modal, `README.md`, and `AGENTS.md`.
+- **Non-destructive compatibility**: Preserved SQLite columns (`coingecko_id`, `coingecko_api_key`) and sync v1 wire structs (`SyncAsset.coingecko_id`, `OptionalApiKeys.coingecko_api_key`).
+
+### Verification
+- `cargo test --workspace --offline`: **57 passed**, 0 failed (11 test suites)
+- `cargo clippy --workspace --all-targets --offline -- -D warnings`: **0 warnings, 0 errors**
+- `cargo build --workspace --offline`: **Success**
+- `cargo llvm-cov -p folio-pulse-core --offline --summary-only --fail-under-lines 85`: **86.78% line coverage** (PASS)
+- `cargo mutants -p folio-pulse-core --cargo-arg=--offline` on modified core files (`asset.rs`, `evaluator.rs`, `coingecko.rs`, `composite.rs`, `csv_ops.rs`): **96 / 102 viable mutants killed = 94.12% mutation score** (0 missed in `asset.rs`, `composite.rs`, and `csv_ops.rs`)
+- Audit: max non-test `.rs` file **327 LOC** (≤ 350 LOC ceiling); **0** desktop/UI deps in `folio-pulse-core`; **0** inline `mod tests {` blocks; **0** remaining altcoin/non-TLS crypto references outside legacy DB/serde compatibility aliases and tests

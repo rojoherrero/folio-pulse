@@ -1,6 +1,6 @@
 # `folio-pulse` Agent Guidelines
 
-Pure-Rust Cargo workspace for tracking a **EUR-denominated** investment portfolio of **European UCITS ETFs / ETCs** and **Cryptocurrencies**, backed by local **SQLite** storage, **Eulerpool / CoinGecko / OpenFIGI** market data APIs, and a **strictly LAN-only mTLS 1.3 bidirectional sync engine**.
+Pure-Rust Cargo workspace for tracking a **EUR-denominated** investment portfolio of **European UCITS ETFs / ETCs** and **Bitcoin (BTC)**, backed by local **SQLite** storage, **Eulerpool / CoinGecko / OpenFIGI** market data APIs, and a **strictly LAN-only mTLS 1.3 bidirectional sync engine**.
 
 ## Workspace Layout
 
@@ -12,7 +12,7 @@ Pure-Rust Cargo workspace for tracking a **EUR-denominated** investment portfoli
     - `csv_import/` (`mod.rs`, `parser.rs`, `evaluator.rs`, `exporter.rs`, `tests.rs`) — Delimiter/BOM detection, column auto-mapping, European date/decimal parsing, duplicate detection, and canonical CSV export/template.
   - `src/ports/` — Segregated outbound traits (ISP / DIP):
     - `repository.rs` — `AssetRepository`, `TransactionRepository`, `PriceCacheRepository`, `DcaPlanRepository`, `SettingsRepository`.
-    - `market_data.rs` — `IsinResolver`, `CryptoSearchProvider`, `MarketDataProvider`.
+    - `market_data.rs` — `IsinResolver`, `MarketDataProvider`.
   - `src/infra/` — Concrete adapters:
     - `sqlite/` (`db.rs`, `migrations.rs`, `asset_repo.rs`, `transaction_repo.rs`, `price_cache_repo.rs`, `dca_repo.rs`, `settings_repo.rs`, `sync_repo/{mod,extract,apply,apply_prices}.rs`) — Bundled SQLite repositories with additive sync migrations, HLC stamping, soft-delete tombstones, and delta sync store.
     - `providers/` (`http.rs`, `eulerpool.rs`, `coingecko.rs`, `openfigi.rs`, `composite.rs`) — Pure-Rustls HTTP market data adapters routed by `AssetType`.

@@ -23,10 +23,10 @@ fn sample_assets() -> Vec<Asset> {
             name: "Bitcoin".into(),
             isin: None,
             ticker: "BTC".into(),
-            exchange: "CRYPTO".into(),
+            exchange: "CoinGecko".into(),
             coingecko_id: Some("bitcoin".into()),
-            asset_type: AssetType::Crypto,
-            category: "Crypto".into(),
+            asset_type: AssetType::Bitcoin,
+            category: "Bitcoin".into(),
             ter_pct: None,
         },
     ]

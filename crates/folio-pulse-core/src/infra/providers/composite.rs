@@ -1,11 +1,9 @@
-use crate::domain::asset::{Asset, AssetType, CryptoCandidate, IsinResolution};
+use crate::domain::asset::{Asset, AssetType, IsinResolution};
 use crate::domain::quote::{PricePoint, Quote};
 use crate::infra::providers::coingecko::CoinGeckoClient;
 use crate::infra::providers::eulerpool::EulerpoolClient;
 use crate::infra::providers::openfigi::OpenFigiClient;
-use crate::ports::market_data::{
-    CryptoSearchProvider, IsinResolver, MarketDataProvider, ProviderError,
-};
+use crate::ports::market_data::{IsinResolver, MarketDataProvider, ProviderError};
 use chrono::NaiveDate;
 
 /// Combines OpenFIGI (free exchange/ticker mapping) with Eulerpool ETF profile (category, TER).
@@ -54,7 +52,7 @@ impl IsinResolver for CompositeIsinResolver {
     }
 }
 
-/// Routes market data queries to Eulerpool (European ETFs/ETCs) or CoinGecko (Crypto).
+/// Routes market data queries to Eulerpool (European ETFs/ETCs) or CoinGecko (Bitcoin).
 #[derive(Clone)]
 pub struct CompositeMarketDataProvider {
     eulerpool: EulerpoolClient,
@@ -78,7 +76,7 @@ impl CompositeMarketDataProvider {
 impl MarketDataProvider for CompositeMarketDataProvider {
     fn fetch_latest_quote(&self, asset: &Asset) -> Result<Quote, ProviderError> {
         match asset.asset_type {
-            AssetType::Crypto => self.coingecko.fetch_latest_quote(asset),
+            AssetType::Bitcoin => self.coingecko.fetch_latest_quote(asset),
             AssetType::Etf | AssetType::Etc => self.eulerpool.fetch_latest_quote(asset),
         }
     }
@@ -90,7 +88,7 @@ impl MarketDataProvider for CompositeMarketDataProvider {
         to: NaiveDate,
     ) -> Result<Vec<PricePoint>, ProviderError> {
         match asset.asset_type {
-            AssetType::Crypto => self.coingecko.fetch_price_history(asset, from, to),
+            AssetType::Bitcoin => self.coingecko.fetch_price_history(asset, from, to),
             AssetType::Etf | AssetType::Etc => self.eulerpool.fetch_price_history(asset, from, to),
         }
     }
@@ -101,14 +99,8 @@ impl MarketDataProvider for CompositeMarketDataProvider {
         date: NaiveDate,
     ) -> Result<PricePoint, ProviderError> {
         match asset.asset_type {
-            AssetType::Crypto => self.coingecko.fetch_price_on_date(asset, date),
+            AssetType::Bitcoin => self.coingecko.fetch_price_on_date(asset, date),
             AssetType::Etf | AssetType::Etc => self.eulerpool.fetch_price_on_date(asset, date),
         }
-    }
-}
-
-impl CryptoSearchProvider for CompositeMarketDataProvider {
-    fn search_crypto(&self, query: &str) -> Result<Vec<CryptoCandidate>, ProviderError> {
-        self.coingecko.search_crypto(query)
     }
 }

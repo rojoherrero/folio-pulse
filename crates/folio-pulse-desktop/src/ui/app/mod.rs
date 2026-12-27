@@ -113,9 +113,6 @@ impl FolioPulseApp {
             PurchaseModalAction::ResolveIsin(isin) => {
                 self.worker.send(WorkerCommand::ResolveIsin(isin));
             }
-            PurchaseModalAction::SearchCrypto(q) => {
-                self.worker.send(WorkerCommand::SearchCrypto(q));
-            }
             PurchaseModalAction::LookupPrice { asset, date } => {
                 self.worker
                     .send(WorkerCommand::LookupHistoricalPrice { asset, date });

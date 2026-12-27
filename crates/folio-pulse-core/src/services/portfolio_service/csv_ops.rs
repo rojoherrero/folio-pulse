@@ -1,5 +1,5 @@
 use super::{CsvImportReport, PortfolioService, ServiceError};
-use crate::domain::asset::{Asset, AssetType};
+use crate::domain::asset::{Asset, BITCOIN_ASSET_ID, is_bitcoin_symbol};
 use crate::domain::csv_import::placeholder_asset;
 use crate::domain::money::is_valid_isin_format;
 use crate::domain::quote::PricePoint;
@@ -7,13 +7,22 @@ use crate::domain::transaction::NewTransaction;
 use std::collections::HashMap;
 
 impl PortfolioService {
-    /// Resolves unknown ISINs (via OpenFIGI/Eulerpool) and crypto symbols (via CoinGecko),
-    /// always falling back to a clean placeholder asset when offline or unconfigured.
+    /// Resolves unknown ISINs (via OpenFIGI/Eulerpool) with offline placeholder fallback,
+    /// normalizes Bitcoin symbols directly to `Asset::bitcoin()` without network calls,
+    /// and skips unsupported non-ISIN, non-BTC symbols.
     pub fn resolve_csv_assets(&self, asset_ids: &[String]) -> HashMap<String, Asset> {
         let mut resolved = HashMap::new();
         for raw_id in asset_ids {
-            let id = raw_id.trim().to_ascii_uppercase();
-            if id.is_empty() || resolved.contains_key(&id) {
+            let raw_upper = raw_id.trim().to_ascii_uppercase();
+            if raw_upper.is_empty() {
+                continue;
+            }
+            let id = if is_bitcoin_symbol(&raw_upper) {
+                BITCOIN_ASSET_ID.to_string()
+            } else {
+                raw_upper
+            };
+            if resolved.contains_key(&id) {
                 continue;
             }
             if let Ok(Some(existing)) = self.assets.get_asset(&id) {
@@ -21,8 +30,10 @@ impl PortfolioService {
                 continue;
             }
 
-            let asset = if is_valid_isin_format(&id) {
-                match self.isin_resolver.resolve_isin(&id) {
+            if is_bitcoin_symbol(&id) {
+                resolved.insert(id, Asset::bitcoin());
+            } else if is_valid_isin_format(&id) {
+                let asset = match self.isin_resolver.resolve_isin(&id) {
                     Ok(info) => Asset {
                         id: info.isin.clone(),
                         name: info.name,
@@ -35,30 +46,9 @@ impl PortfolioService {
                         ter_pct: info.ter_pct,
                     },
                     Err(_) => placeholder_asset(&id),
-                }
-            } else {
-                let fallback = placeholder_asset(&id);
-                match self.crypto_search.search_crypto(&id) {
-                    Ok(candidates) => candidates
-                        .into_iter()
-                        .find(|c| c.symbol.eq_ignore_ascii_case(&id))
-                        .map(|c| Asset {
-                            id: id.clone(),
-                            name: c.name,
-                            isin: None,
-                            ticker: c.symbol,
-                            exchange: "CoinGecko".into(),
-                            coingecko_id: Some(c.coingecko_id),
-                            asset_type: AssetType::Crypto,
-                            category: "Crypto".into(),
-                            ter_pct: None,
-                        })
-                        .unwrap_or(fallback),
-                    Err(_) => fallback,
-                }
-            };
-
-            resolved.insert(id, asset);
+                };
+                resolved.insert(id, asset);
+            }
         }
         resolved
     }

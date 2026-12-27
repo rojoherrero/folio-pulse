@@ -62,7 +62,7 @@ pub fn render_dashboard(
                     ui.add_space(8.0);
                     ui.label(
                         RichText::new(
-                            "Track European UCITS ETFs, ETCs, and Crypto in EUR (€).\nEnter the date and EUR amount of each purchase — Folio Pulse fetches the market prices and caches everything locally in SQLite.",
+                            "Track European UCITS ETFs, ETCs, and Bitcoin in EUR (€).\nEnter the date and EUR amount of each purchase — Folio Pulse fetches the market prices and caches everything locally in SQLite.",
                         )
                         .size(13.5)
                         .color(theme::TEXT_SECONDARY),

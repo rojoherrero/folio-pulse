@@ -1,8 +1,8 @@
 use chrono::NaiveDate;
 use folio_pulse_core::domain::asset::{Asset, AssetType};
 use folio_pulse_core::infra::providers::coingecko::{
-    CoinGeckoClient, default_crypto_candidates, parse_history_snapshot, parse_market_chart,
-    parse_search_results, parse_simple_price, resolve_coingecko_id,
+    CoinGeckoClient, bitcoin_coin_id, parse_history_snapshot, parse_market_chart,
+    parse_simple_price,
 };
 use folio_pulse_core::infra::providers::composite::{
     CompositeIsinResolver, CompositeMarketDataProvider,
@@ -11,9 +11,7 @@ use folio_pulse_core::infra::providers::eulerpool::{
     EulerpoolClient, parse_etf_profile, parse_price_series,
 };
 use folio_pulse_core::infra::providers::openfigi::{OpenFigiClient, parse_openfigi_response};
-use folio_pulse_core::ports::market_data::{
-    CryptoSearchProvider, IsinResolver, MarketDataProvider, ProviderError,
-};
+use folio_pulse_core::ports::market_data::{IsinResolver, MarketDataProvider, ProviderError};
 use serde_json::json;
 use std::io::{Read, Write};
 use std::net::TcpListener;
@@ -109,17 +107,7 @@ fn etf_asset() -> Asset {
 }
 
 fn btc_asset() -> Asset {
-    Asset {
-        id: "BTC".into(),
-        name: "Bitcoin".into(),
-        isin: None,
-        ticker: "BTC".into(),
-        exchange: "CoinGecko".into(),
-        coingecko_id: None,
-        asset_type: AssetType::Crypto,
-        category: "Crypto".into(),
-        ter_pct: None,
-    }
+    Asset::bitcoin()
 }
 
 #[test]
@@ -194,7 +182,7 @@ fn parses_etf_profile_payload() {
 }
 
 #[test]
-fn parses_coingecko_simple_price_chart_history_and_search() {
+fn parses_coingecko_simple_price_chart_history_and_enforces_bitcoin_only() {
     let payload = json!({
         "bitcoin": {
             "eur": 88420.5,
@@ -207,6 +195,9 @@ fn parses_coingecko_simple_price_chart_history_and_search() {
 
     let chart = json!({
         "prices": [
+            [1735689600000.0],
+            [1735689600000.0, 0.0],
+            [1735689600000.0, -50.0],
             [1735689600000.0, 90100.0],
             [1735732800000.0, 90500.0],
             [1735776000000.0, 91200.0]
@@ -220,34 +211,16 @@ fn parses_coingecko_simple_price_chart_history_and_search() {
     });
     assert!((parse_history_snapshot(&snapshot).unwrap() - 78500.25).abs() < 1e-6);
 
-    let search = json!({
-        "coins": [
-            { "id": "bitcoin", "symbol": "btc", "name": "Bitcoin" },
-            { "id": "ethereum", "symbol": "eth", "name": "Ethereum" }
-        ]
+    let zero_snapshot = json!({
+        "market_data": { "current_price": { "eur": 0.0 } }
     });
-    let candidates = parse_search_results(&search);
-    assert_eq!(candidates.len(), 2);
-    assert_eq!(candidates[0].symbol, "BTC");
-    assert!(!default_crypto_candidates().is_empty());
+    assert!(parse_history_snapshot(&zero_snapshot).is_err());
 
-    let mut eth = btc_asset();
-    eth.ticker = "ETH".into();
-    assert_eq!(resolve_coingecko_id(&eth), "ethereum");
-    eth.ticker = "SOL".into();
-    assert_eq!(resolve_coingecko_id(&eth), "solana");
-    eth.ticker = "XRP".into();
-    assert_eq!(resolve_coingecko_id(&eth), "ripple");
-    eth.ticker = "ADA".into();
-    assert_eq!(resolve_coingecko_id(&eth), "cardano");
-    eth.ticker = "LTC".into();
-    assert_eq!(resolve_coingecko_id(&eth), "litecoin");
-    eth.ticker = "DOT".into();
-    assert_eq!(resolve_coingecko_id(&eth), "polkadot");
-    eth.ticker = "LINK".into();
-    assert_eq!(resolve_coingecko_id(&eth), "chainlink");
-    eth.ticker = "DOGE".into();
-    assert_eq!(resolve_coingecko_id(&eth), "doge");
+    assert_eq!(bitcoin_coin_id(&btc_asset()).unwrap(), "bitcoin");
+    assert!(matches!(
+        bitcoin_coin_id(&etf_asset()),
+        Err(ProviderError::NotFound(id)) if id == "IE00B4L5Y983"
+    ));
 }
 
 #[test]
@@ -293,27 +266,21 @@ fn mock_http_providers_and_composite_routing_work_offline() {
                 200,
                 json!({ "data": [{ "date": "2026-03-02T00:00:00Z", "price": 103.0 }] }).to_string(),
             )
-        } else if path.starts_with("/simple/price") {
+        } else if path.starts_with("/simple/price?ids=bitcoin&") {
             (
                 200,
                 json!({ "bitcoin": { "eur": 89000.0, "eur_24h_change": 1.8 } }).to_string(),
             )
-        } else if path.contains("/market_chart/range") {
+        } else if path.starts_with("/coins/bitcoin/market_chart/range") {
             (
                 200,
                 json!({ "prices": [[1772323200000.0, 88000.0], [1772409600000.0, 89000.0]] })
                     .to_string(),
             )
-        } else if path.contains("/history?") {
+        } else if path.starts_with("/coins/bitcoin/history?") {
             (
                 200,
                 json!({ "market_data": { "current_price": { "eur": 87500.0 } } }).to_string(),
-            )
-        } else if path.starts_with("/search?") {
-            (
-                200,
-                json!({ "coins": [{ "id": "bitcoin", "symbol": "btc", "name": "Bitcoin" }] })
-                    .to_string(),
             )
         } else {
             (404, json!({ "error": "not found" }).to_string())
@@ -321,7 +288,7 @@ fn mock_http_providers_and_composite_routing_work_offline() {
     });
 
     let eulerpool = EulerpoolClient::new("test_ep_key".into()).with_base_url(&server.base_url);
-    let coingecko = CoinGeckoClient::new("test_cg_key".into()).with_base_url(&server.base_url);
+    let coingecko = CoinGeckoClient::new(String::new()).with_base_url(&server.base_url);
     let openfigi = OpenFigiClient::new().with_url(format!("{}/v3/mapping", server.base_url));
 
     let resolver = CompositeIsinResolver::new(openfigi, eulerpool.clone());
@@ -330,7 +297,13 @@ fn mock_http_providers_and_composite_routing_work_offline() {
     assert_eq!(resolved.exchange, "XETRA");
     assert_eq!(resolved.ter_pct, Some(0.20));
 
-    let composite = CompositeMarketDataProvider::new(eulerpool.clone(), coingecko.clone());
+    // Start composite with empty Eulerpool key to verify update_api_keys actually propagates keys.
+    let eulerpool_for_composite = EulerpoolClient::new(String::new()).with_base_url(&server.base_url);
+    let composite = CompositeMarketDataProvider::new(eulerpool_for_composite, coingecko.clone());
+    assert!(matches!(
+        composite.fetch_latest_quote(&etf_asset()),
+        Err(ProviderError::MissingApiKey("Eulerpool"))
+    ));
     composite.update_api_keys("test_ep_key".into(), "test_cg_key".into());
 
     let etf = etf_asset();
@@ -347,17 +320,29 @@ fn mock_http_providers_and_composite_routing_work_offline() {
     let etf_on_date = composite.fetch_price_on_date(&etf, d2).unwrap();
     assert!((etf_on_date.price_eur - 102.5).abs() < 1e-6);
 
-    // Crypto paths via CoinGecko
-    let btc_quote = composite.fetch_latest_quote(&btc).unwrap();
+    // Bitcoin paths via CoinGecko (strictly queries `bitcoin` even if coingecko_id is unset)
+    let mut btc_no_cg_id = btc.clone();
+    btc_no_cg_id.coingecko_id = None;
+    let btc_quote = composite.fetch_latest_quote(&btc_no_cg_id).unwrap();
     assert!((btc_quote.price_eur - 89_000.0).abs() < 1e-6);
     let btc_hist = composite.fetch_price_history(&btc, d1, d2).unwrap();
     assert!(!btc_hist.is_empty());
     let btc_on_date = composite.fetch_price_on_date(&btc, d2).unwrap();
     assert!((btc_on_date.price_eur - 87_500.0).abs() < 1e-6);
 
-    // Search paths (non-empty and empty default)
-    assert_eq!(composite.search_crypto("btc").unwrap().len(), 1);
-    assert!(!composite.search_crypto("   ").unwrap().is_empty());
+    // CoinGecko strictly rejects non-Bitcoin asset types
+    assert!(matches!(
+        coingecko.fetch_latest_quote(&etf),
+        Err(ProviderError::NotFound(_))
+    ));
+    assert!(matches!(
+        coingecko.fetch_price_history(&etf, d1, d2),
+        Err(ProviderError::NotFound(_))
+    ));
+    assert!(matches!(
+        coingecko.fetch_price_on_date(&etf, d2),
+        Err(ProviderError::NotFound(_))
+    ));
 }
 
 #[test]
@@ -416,4 +401,84 @@ fn mock_http_providers_handle_fallbacks_and_error_statuses() {
     let cg = CoinGeckoClient::new(String::new()).with_base_url(&server.base_url);
     let point = cg.fetch_price_on_date(&btc_asset(), d2).unwrap();
     assert!((point.price_eur - 90_000.0).abs() < 1e-6);
+}
+
+#[test]
+fn coingecko_sends_updated_api_key_and_valid_range_timestamps() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let addr = listener.local_addr().unwrap();
+    let shutdown = Arc::new(AtomicBool::new(false));
+    let shutdown_bg = shutdown.clone();
+    let seen_key = Arc::new(AtomicBool::new(false));
+    let seen_range_ok = Arc::new(AtomicBool::new(false));
+    let seen_key_bg = seen_key.clone();
+    let seen_range_bg = seen_range_ok.clone();
+
+    let handle = thread::spawn(move || {
+        while !shutdown_bg.load(Ordering::SeqCst) {
+            match listener.accept() {
+                Ok((mut stream, _)) => {
+                    let _ = stream.set_nonblocking(false);
+                    let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
+                    let mut buf = [0u8; 4096];
+                    let n = stream.read(&mut buf).unwrap_or(0);
+                    let req = String::from_utf8_lossy(&buf[..n]);
+                    if req.to_ascii_lowercase().contains("x-cg-demo-api-key: rotated_cg_key") {
+                        seen_key_bg.store(true, Ordering::SeqCst);
+                    }
+                    let path = req
+                        .lines()
+                        .next()
+                        .and_then(|l| l.split_whitespace().nth(1))
+                        .unwrap_or("/");
+                    let body = if path.contains("/market_chart/range") {
+                        let from_ts: i64 = path
+                            .split("from=")
+                            .nth(1)
+                            .and_then(|s| s.split('&').next())
+                            .and_then(|s| s.parse().ok())
+                            .unwrap_or(0);
+                        let to_ts: i64 = path
+                            .split("to=")
+                            .nth(1)
+                            .and_then(|s| s.split('&').next())
+                            .and_then(|s| s.parse().ok())
+                            .unwrap_or(0);
+                        if to_ts > from_ts && (to_ts - from_ts) >= 86_400 {
+                            seen_range_bg.store(true, Ordering::SeqCst);
+                        }
+                        json!({ "prices": [[1772409600000.0, 90000.0]] }).to_string()
+                    } else {
+                        json!({ "bitcoin": { "eur": 91000.0, "eur_24h_change": 1.0 } }).to_string()
+                    };
+                    let resp = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                        body.len()
+                    );
+                    let _ = stream.write_all(resp.as_bytes());
+                    let _ = stream.flush();
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                    thread::sleep(Duration::from_millis(5));
+                }
+                Err(_) => break,
+            }
+        }
+    });
+
+    let cg = CoinGeckoClient::new(String::new()).with_base_url(format!("http://{addr}"));
+    cg.set_api_key("rotated_cg_key".into());
+    let btc = btc_asset();
+    let _ = cg.fetch_latest_quote(&btc).unwrap();
+
+    let today = chrono::Utc::now().date_naive();
+    let from = today - chrono::Duration::days(10);
+    let hist = cg.fetch_price_history(&btc, from, today).unwrap();
+    shutdown.store(true, Ordering::SeqCst);
+    let _ = handle.join();
+
+    assert!(!hist.is_empty());
+    assert!(seen_key.load(Ordering::SeqCst));
+    assert!(seen_range_ok.load(Ordering::SeqCst));
 }

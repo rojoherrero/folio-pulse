@@ -1,7 +1,7 @@
-use crate::domain::asset::{Asset, CryptoCandidate};
+use crate::domain::asset::{Asset, BITCOIN_COINGECKO_ID};
 use crate::domain::quote::{PricePoint, Quote};
 use crate::infra::providers::http::{build_agent, execute_json};
-use crate::ports::market_data::{CryptoSearchProvider, ProviderError};
+use crate::ports::market_data::ProviderError;
 use chrono::{DateTime, Duration, NaiveDate, Utc};
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -50,14 +50,14 @@ impl CoinGeckoClient {
     }
 
     pub fn fetch_latest_quote(&self, asset: &Asset) -> Result<Quote, ProviderError> {
-        let coin_id = resolve_coingecko_id(asset);
+        let coin_id = bitcoin_coin_id(asset)?;
         let url = format!(
             "{}/simple/price?ids={coin_id}&vs_currencies=eur&include_24hr_change=true",
             self.base_url
         );
         let req = self.apply_auth(self.agent.get(&url));
         let val = execute_json(req, "CoinGecko")?;
-        parse_simple_price(&asset.id, &coin_id, &val)
+        parse_simple_price(&asset.id, coin_id, &val)
     }
 
     pub fn fetch_price_history(
@@ -66,7 +66,7 @@ impl CoinGeckoClient {
         from: NaiveDate,
         to: NaiveDate,
     ) -> Result<Vec<PricePoint>, ProviderError> {
-        let coin_id = resolve_coingecko_id(asset);
+        let coin_id = bitcoin_coin_id(asset)?;
         // CoinGecko free/demo market_chart/range supports up to 365 days per call.
         let earliest_allowed = Utc::now().date_naive() - Duration::days(364);
         let effective_from = from.max(earliest_allowed);
@@ -87,7 +87,7 @@ impl CoinGeckoClient {
         let val = execute_json(req, "CoinGecko")?;
         let points = parse_market_chart(&val);
         if points.is_empty() {
-            return Err(ProviderError::NotFound(coin_id));
+            return Err(ProviderError::NotFound(coin_id.to_string()));
         }
         Ok(points)
     }
@@ -97,7 +97,7 @@ impl CoinGeckoClient {
         asset: &Asset,
         date: NaiveDate,
     ) -> Result<PricePoint, ProviderError> {
-        let coin_id = resolve_coingecko_id(asset);
+        let coin_id = bitcoin_coin_id(asset)?;
 
         // Try exact calendar date snapshot first (works even for dates > 365 days ago).
         let date_str = date.format("%d-%m-%Y").to_string();
@@ -127,56 +127,11 @@ impl CoinGeckoClient {
     }
 }
 
-impl CryptoSearchProvider for CoinGeckoClient {
-    fn search_crypto(&self, query: &str) -> Result<Vec<CryptoCandidate>, ProviderError> {
-        let q = query.trim();
-        if q.is_empty() {
-            return Ok(default_crypto_candidates());
-        }
-        let encoded = q.replace(' ', "%20");
-        let url = format!("{}/search?query={encoded}", self.base_url);
-        let req = self.apply_auth(self.agent.get(&url));
-        let val = execute_json(req, "CoinGecko")?;
-        Ok(parse_search_results(&val))
-    }
-}
-
-pub fn default_crypto_candidates() -> Vec<CryptoCandidate> {
-    vec![
-        CryptoCandidate {
-            symbol: "BTC".into(),
-            name: "Bitcoin".into(),
-            coingecko_id: "bitcoin".into(),
-        },
-        CryptoCandidate {
-            symbol: "ETH".into(),
-            name: "Ethereum".into(),
-            coingecko_id: "ethereum".into(),
-        },
-        CryptoCandidate {
-            symbol: "SOL".into(),
-            name: "Solana".into(),
-            coingecko_id: "solana".into(),
-        },
-    ]
-}
-
-pub fn resolve_coingecko_id(asset: &Asset) -> String {
-    if let Some(id) = asset.coingecko_id.as_deref()
-        && !id.trim().is_empty()
-    {
-        return id.trim().to_ascii_lowercase();
-    }
-    match asset.ticker.to_ascii_uppercase().as_str() {
-        "BTC" | "XBT" => "bitcoin".into(),
-        "ETH" => "ethereum".into(),
-        "SOL" => "solana".into(),
-        "ADA" => "cardano".into(),
-        "XRP" => "ripple".into(),
-        "LTC" => "litecoin".into(),
-        "DOT" => "polkadot".into(),
-        "LINK" => "chainlink".into(),
-        other => other.to_ascii_lowercase(),
+pub fn bitcoin_coin_id(asset: &Asset) -> Result<&'static str, ProviderError> {
+    if asset.asset_type.is_bitcoin() {
+        Ok(BITCOIN_COINGECKO_ID)
+    } else {
+        Err(ProviderError::NotFound(asset.id.clone()))
     }
 }
 
@@ -247,25 +202,4 @@ pub fn parse_history_snapshot(val: &Value) -> Result<f64, ProviderError> {
             provider: "CoinGecko",
             detail: "missing market_data.current_price.eur".into(),
         })
-}
-
-pub fn parse_search_results(val: &Value) -> Vec<CryptoCandidate> {
-    val.get("coins")
-        .and_then(Value::as_array)
-        .map(|arr| {
-            arr.iter()
-                .take(8)
-                .filter_map(|c| {
-                    let id = c.get("id")?.as_str()?.to_string();
-                    let name = c.get("name")?.as_str()?.to_string();
-                    let symbol = c.get("symbol")?.as_str()?.to_ascii_uppercase();
-                    Some(CryptoCandidate {
-                        symbol,
-                        name,
-                        coingecko_id: id,
-                    })
-                })
-                .collect()
-        })
-        .unwrap_or_default()
 }
