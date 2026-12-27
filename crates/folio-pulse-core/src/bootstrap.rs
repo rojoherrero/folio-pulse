@@ -9,17 +9,40 @@ use crate::infra::sqlite::db::SqliteDatabase;
 use crate::infra::sqlite::dca_repo::SqliteDcaPlanRepo;
 use crate::infra::sqlite::price_cache_repo::SqlitePriceCacheRepo;
 use crate::infra::sqlite::settings_repo::SqliteSettingsRepo;
+use crate::infra::sqlite::sync_repo::SqliteSyncStore;
 use crate::infra::sqlite::transaction_repo::SqliteTransactionRepo;
 use crate::ports::repository::{AppSettings, RepoError, SettingsRepository};
 use crate::services::portfolio_service::PortfolioService;
 use std::path::Path;
 use std::sync::Arc;
 
+/// Shared SQLite runtime exposing both `PortfolioService` and `SqliteSyncStore`
+/// backed by the same underlying `SqliteDatabase` handle.
+pub struct SqliteRuntime {
+    pub portfolio: Arc<PortfolioService>,
+    pub sync_store: SqliteSyncStore,
+}
+
+/// Opens the SQLite database at `db_path` and wires both `PortfolioService` and `SqliteSyncStore`.
+pub fn open_sqlite_runtime(db_path: &Path) -> Result<SqliteRuntime, RepoError> {
+    let db = SqliteDatabase::open(db_path)?;
+    Ok(build_sqlite_runtime(db))
+}
+
+/// Wires both `PortfolioService` and `SqliteSyncStore` over an already-opened `SqliteDatabase`.
+pub fn build_sqlite_runtime(db: SqliteDatabase) -> SqliteRuntime {
+    let sync_store = SqliteSyncStore::new(db.clone());
+    let portfolio = build_sqlite_portfolio_service(db);
+    SqliteRuntime {
+        portfolio,
+        sync_store,
+    }
+}
+
 /// Opens the SQLite database at `db_path` and wires the full `PortfolioService`
 /// with SQLite repositories and live market-data providers.
 pub fn open_sqlite_portfolio_service(db_path: &Path) -> Result<Arc<PortfolioService>, RepoError> {
-    let db = SqliteDatabase::open(db_path)?;
-    Ok(build_sqlite_portfolio_service(db))
+    Ok(open_sqlite_runtime(db_path)?.portfolio)
 }
 
 /// Wires a `PortfolioService` over an already-opened `SqliteDatabase`

@@ -6,6 +6,7 @@ use crate::infra::sqlite::sync_repo::SqliteSyncStore;
 use crate::sync::SyncError;
 use crate::sync::protocol::{ApplyCounts, SyncFrame, read_frame, write_frame};
 use std::io::{Read, Write};
+use std::sync::Arc;
 use std::time::Duration;
 
 pub const DEFAULT_IO_TIMEOUT: Duration = Duration::from_secs(15);
@@ -24,6 +25,23 @@ pub struct SyncReport {
     pub pushed: ApplyCounts,
     pub pulled: ApplyCounts,
 }
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SyncServerEvent {
+    PeerPaired {
+        peer_device_id: String,
+        peer_name: String,
+        peer_ip: String,
+        shared_api_keys: bool,
+    },
+    SyncCompleted(SyncReport),
+    ConnectionRejected {
+        peer_ip: String,
+        reason: String,
+    },
+}
+
+pub type SyncEventCallback = Arc<dyn Fn(SyncServerEvent) + Send + Sync>;
 
 pub(crate) fn send_delta_batches<S: Read + Write>(
     stream: &mut S,

@@ -205,6 +205,16 @@ impl SqliteSyncStore {
         Ok(())
     }
 
+    pub fn delete_peer(&self, peer_device_id: &str) -> Result<(), RepoError> {
+        let conn = self.db.lock()?;
+        conn.execute(
+            "DELETE FROM sync_peers WHERE peer_device_id = ?1",
+            params![peer_device_id],
+        )
+        .map_err(|e| RepoError::Storage(format!("delete peer: {e}")))?;
+        Ok(())
+    }
+
     pub fn update_peer_cursors(
         &self,
         peer_device_id: &str,

@@ -1,7 +1,9 @@
 use crate::infra::sqlite::sync_repo::SqliteSyncStore;
 use crate::sync::pairing::PairingSession;
 use crate::sync::protocol::{SyncErrorCode, SyncFrame, read_frame, write_frame};
-use crate::sync::transport::{receive_delta_batches, send_delta_batches};
+use crate::sync::transport::{
+    SyncReport, SyncServerEvent, receive_delta_batches, send_delta_batches,
+};
 use crate::sync::{PROTOCOL_VERSION, SyncError};
 use rustls::{ServerConnection, StreamOwned};
 use std::net::{SocketAddr, TcpStream};
@@ -20,7 +22,7 @@ pub(super) fn handle_pair_request(
     client_device_id: &str,
     client_device_name: &str,
     claimed_cert_sha256: &str,
-) -> Result<(), SyncError> {
+) -> Result<SyncServerEvent, SyncError> {
     if protocol_version != PROTOCOL_VERSION {
         let _ = send_err(
             stream,
@@ -83,7 +85,12 @@ pub(super) fn handle_pair_request(
             optional_api_keys,
         },
     )?;
-    Ok(())
+    Ok(SyncServerEvent::PeerPaired {
+        peer_device_id: client_device_id.to_string(),
+        peer_name: client_device_name.to_string(),
+        peer_ip: peer_addr.ip().to_string(),
+        shared_api_keys: share_api_keys,
+    })
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -97,7 +104,7 @@ pub(super) fn handle_sync_session(
     client_known_remote_hlc: &str,
     client_known_price_fetched_at: Option<&str>,
     client_max_hlc: &str,
-) -> Result<(), SyncError> {
+) -> Result<SyncServerEvent, SyncError> {
     if protocol_version != PROTOCOL_VERSION {
         let _ = send_err(
             stream,
@@ -136,9 +143,9 @@ pub(super) fn handle_sync_session(
         },
     )?;
 
-    let (_pulled, highest_pulled_hlc, highest_pulled_price) =
+    let (pulled, highest_pulled_hlc, highest_pulled_price) =
         receive_delta_batches(stream, store)?;
-    let (_pushed, highest_pushed_hlc) =
+    let (pushed, highest_pushed_hlc) =
         send_delta_batches(stream, store, client_known_remote_hlc, client_known_price_fetched_at)?;
 
     let final_pulled = if highest_pulled_hlc.as_str() > client_max_hlc {
@@ -164,7 +171,12 @@ pub(super) fn handle_sync_session(
             )));
         }
     }
-    Ok(())
+    Ok(SyncServerEvent::SyncCompleted(SyncReport {
+        peer_device_id: client_device_id.to_string(),
+        peer_name: peer.peer_name,
+        pushed,
+        pulled,
+    }))
 }
 
 pub(super) fn send_err(

@@ -5,8 +5,8 @@ use crate::sync::lan_guard::{LanPolicy, verify_lan_ip};
 use crate::sync::pairing::PairingSession;
 use crate::sync::protocol::{SyncErrorCode, SyncFrame, read_frame};
 use crate::sync::tls::{build_pairing_server_config, build_sync_server_config};
-use crate::sync::transport::DEFAULT_IO_TIMEOUT;
 use crate::sync::transport::server_handlers::{handle_pair_request, handle_sync_session, send_err};
+use crate::sync::transport::{DEFAULT_IO_TIMEOUT, SyncEventCallback, SyncServerEvent};
 use rustls::{ServerConnection, StreamOwned};
 use std::io::ErrorKind;
 use std::net::{IpAddr, SocketAddr, TcpListener, TcpStream};
@@ -31,6 +31,17 @@ impl LanSyncServer {
         store: SqliteSyncStore,
         policy: LanPolicy,
     ) -> Result<Self, SyncError> {
+        Self::start_with_observer(bind_ip, port, store, policy, None)
+    }
+
+    /// Binds to `bind_ip:port` and invokes `observer` whenever pairing, sync, or rejection events occur.
+    pub fn start_with_observer(
+        bind_ip: IpAddr,
+        port: u16,
+        store: SqliteSyncStore,
+        policy: LanPolicy,
+        observer: Option<SyncEventCallback>,
+    ) -> Result<Self, SyncError> {
         verify_lan_ip(bind_ip, policy)?;
         let listener = TcpListener::bind(SocketAddr::new(bind_ip, port))?;
         listener.set_nonblocking(true)?;
@@ -43,7 +54,7 @@ impl LanSyncServer {
         let pairing_bg = active_pairing.clone();
 
         let join_handle = thread::spawn(move || {
-            run_accept_loop(listener, store, policy, shutdown_bg, pairing_bg);
+            run_accept_loop(listener, store, policy, shutdown_bg, pairing_bg, observer);
         });
 
         Ok(Self {
@@ -96,19 +107,41 @@ fn run_accept_loop(
     policy: LanPolicy,
     shutdown: Arc<AtomicBool>,
     active_pairing: Arc<Mutex<Option<Arc<PairingSession>>>>,
+    observer: Option<SyncEventCallback>,
 ) {
     while !shutdown.load(Ordering::SeqCst) {
         match listener.accept() {
             Ok((tcp, peer_addr)) => {
                 // Pre-handshake LAN-only enforcement: immediately drop non-LAN peers.
-                if verify_lan_ip(peer_addr.ip(), policy).is_err() {
+                if let Err(err) = verify_lan_ip(peer_addr.ip(), policy) {
+                    if let Some(obs) = &observer {
+                        obs(SyncServerEvent::ConnectionRejected {
+                            peer_ip: peer_addr.ip().to_string(),
+                            reason: err.to_string(),
+                        });
+                    }
                     drop(tcp);
                     continue;
                 }
                 let store_c = store.clone();
                 let pairing_c = active_pairing.clone();
+                let observer_c = observer.clone();
                 thread::spawn(move || {
-                    let _ = handle_connection(tcp, peer_addr, &store_c, &pairing_c);
+                    match handle_connection(tcp, peer_addr, &store_c, &pairing_c) {
+                        Ok(event) => {
+                            if let Some(obs) = &observer_c {
+                                obs(event);
+                            }
+                        }
+                        Err(err) => {
+                            if let Some(obs) = &observer_c {
+                                obs(SyncServerEvent::ConnectionRejected {
+                                    peer_ip: peer_addr.ip().to_string(),
+                                    reason: err.to_string(),
+                                });
+                            }
+                        }
+                    }
                 });
             }
             Err(err) if err.kind() == ErrorKind::WouldBlock => {
@@ -126,7 +159,7 @@ fn handle_connection(
     peer_addr: SocketAddr,
     store: &SqliteSyncStore,
     active_pairing: &Arc<Mutex<Option<Arc<PairingSession>>>>,
-) -> Result<(), SyncError> {
+) -> Result<SyncServerEvent, SyncError> {
     tcp.set_nonblocking(false)?;
     tcp.set_read_timeout(Some(DEFAULT_IO_TIMEOUT))?;
     tcp.set_write_timeout(Some(DEFAULT_IO_TIMEOUT))?;

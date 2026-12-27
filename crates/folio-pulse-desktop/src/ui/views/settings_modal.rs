@@ -10,6 +10,7 @@ pub struct SettingsModalState {
     pub cache_ttl_input: String,
     pub show_keys: bool,
     pub error_message: Option<String>,
+    base_settings: AppSettings,
 }
 
 impl Default for SettingsModalState {
@@ -21,6 +22,7 @@ impl Default for SettingsModalState {
             cache_ttl_input: "180".into(),
             show_keys: false,
             error_message: None,
+            base_settings: AppSettings::default(),
         }
     }
 }
@@ -32,6 +34,7 @@ impl SettingsModalState {
         self.coingecko_api_key = settings.coingecko_api_key.clone();
         self.cache_ttl_input = settings.cache_ttl_minutes.to_string();
         self.error_message = None;
+        self.base_settings = settings.clone();
     }
 }
 
@@ -150,6 +153,7 @@ pub fn render_settings_modal(
                                     eulerpool_api_key: state.eulerpool_api_key.trim().to_string(),
                                     coingecko_api_key: state.coingecko_api_key.trim().to_string(),
                                     cache_ttl_minutes: ttl,
+                                    ..state.base_settings.clone()
                                 });
                                 close_requested = true;
                             }

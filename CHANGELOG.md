@@ -1,4 +1,4 @@
-# Folio Pulse — Work Log
+# Folio Pulse — Changelog
 
 ## 2026-12-25 — MVP Desktop Application (EUR / European ETFs & Crypto)
 
@@ -148,3 +148,31 @@
 - `cargo llvm-cov -p folio-pulse-core --offline --summary-only --fail-under-lines 85`: **85.82% line coverage** (PASS)
 - `cargo mutants -p folio-pulse-core --cargo-arg=--offline` (Milestone 2 sync modules: 509 mutants, 50 unviable): **405 / 459 viable mutants killed = 88.24% mutation score**
 - Core boundary & separated-tests audit: **0** UI/desktop deps in `folio-pulse-core`; **0** inline `mod tests {` blocks; max non-test file **327 LOC** (≤ 350 LOC)
+
+## 2026-12-27 — Milestone 3: Desktop LAN Sync & QR Pairing UI
+
+### Summary of Changes
+- **Minimal `folio-pulse-core` extensions**:
+  - `bootstrap.rs`: Added `SqliteRuntime` / `open_sqlite_runtime` / `build_sqlite_runtime` sharing a single `SqliteDatabase` handle across `PortfolioService` and `SqliteSyncStore`.
+  - `ports/repository.rs` & `infra/sqlite/settings_repo.rs`: Added local-only (never synced) LAN sync settings (`lan_sync_enabled`, `lan_sync_port`, `lan_sync_bind_ip`) with additive defaults and port-0 guard.
+  - `infra/sqlite/sync_repo/mod.rs`: Added `delete_peer` for forgetting revoked peers.
+  - `sync/transport/{mod,server,server_handlers}.rs`: Added `SyncServerEvent` (`PeerPaired`, `SyncCompleted(SyncReport)`, `ConnectionRejected`), `SyncEventCallback`, and `LanSyncServer::start_with_observer`.
+- **Desktop LAN Sync & mDNS Runtime (`crates/folio-pulse-desktop/src/sync_runtime/`)**:
+  - Added desktop-only crates (`mdns-sd`, `qrcode`, `if-addrs`) while keeping `folio-pulse-core` strictly free of desktop/UI/mDNS/QR dependencies.
+  - `network.rs`: `StrictLanOnly` Linux interface discovery via `if-addrs` + `/proc/net/route` default-route detection (zero external packets), virtual/container bridge filtering (`docker*`, `br-*`, `virbr*`, `veth*`, etc.), bind IP override selection, and OS hostname seeding.
+  - `mdns.rs`: `_foliopulse._tcp.local.` advertisement (`v=1`, `id=<12 hex>`, `name=<=32 chars`) and peer browsing filtered through `LanPolicy::StrictLanOnly`.
+  - `{mod,coordinator,listener,client_ops}.rs`: Dedicated background sync coordinator (decoupled from market-data worker) managing mTLS listener (`47832` with ephemeral `0` fallback on `AddrInUse`), mDNS lifecycle, ephemeral `PairingSession`, outbound manual sync & URI pairing threads, and `egui::Context` repaint wakeups.
+- **Desktop "LAN Sync & Devices" UI (`crates/folio-pulse-desktop/src/ui/views/sync_modal/` & `ui/app/`)**:
+  - Top-bar compact **LAN Sync** status pill opening the **LAN Sync & Devices** modal (`Devices & Status` | `Pair Device`).
+  - **Devices & Status** (`devices_tab.rs`, `peers_list.rs`): Live listener status + **Enable LAN Sync** toggle + **Retry / Refresh**, editable Device Name, SHA-256 fingerprint tooltip/copy, LAN Interface selector, Preferred Port, Active Paired Devices with mDNS online status, **Sync Now** (+ **IP…** manual LAN override), two-step **Revoke** confirmation, and collapsible **Revoked Devices** with **Forget**.
+  - **Pair Device** (`pair_tab.rs`, `qr_render.rs`): Explicit **Generate Pairing QR** button, unchecked-by-default *"Include Eulerpool / CoinGecko API keys during pairing"* checkbox (rotates token if toggled while armed), sharp nearest-neighbor QR texture with 4-module white quiet zone, live 120s countdown, **Copy Pairing URI**, automatic disarm on tab switch/window close, and collapsible **Connect to another Desktop (Paste Pairing URI)** foldout.
+  - **Live SQLite Refresh (`ui/app/sync_events.rs`)**: Incoming and manual LAN sync completions immediately reload `DashboardData` from SQLite and display a status banner with pulled/pushed counts (zero unexpected internet market API calls).
+- **Separated Tests**: Expanded `folio-pulse-core/tests/` (`bootstrap_tests.rs`, `sqlite_repos_tests.rs`, `sync_transport_tests.rs`) and `folio-pulse-desktop/src/ui/tests.rs`.
+
+### Verification
+- `cargo test --workspace --offline`: **52 passed**, 0 failed (11 test suites)
+- `cargo clippy --workspace --all-targets --offline -- -D warnings`: **0 warnings, 0 errors**
+- `cargo build --workspace --offline`: **Success**
+- `cargo llvm-cov -p folio-pulse-core --offline --summary-only --fail-under-lines 85`: **85.87% line coverage** (PASS)
+- `cargo mutants -p folio-pulse-core --cargo-arg=--offline` on modified core files (`settings_repo.rs`, `bootstrap.rs`, `server_handlers.rs`): **100% of Milestone 3 core additions killed** (0 missed in `settings_repo.rs` & `bootstrap.rs`; 19/23 viable killed overall on those 3 files)
+- Core boundary, separated-tests & LOC audit: **0** desktop/UI/mDNS/QR/if-addrs deps in `folio-pulse-core`; **0** inline `mod tests {` blocks; max non-test file **327 LOC** (≤ 350 LOC)

@@ -16,6 +16,9 @@ pub struct AppSettings {
     pub eulerpool_api_key: String,
     pub coingecko_api_key: String,
     pub cache_ttl_minutes: u64,
+    pub lan_sync_enabled: bool,
+    pub lan_sync_port: u16,
+    pub lan_sync_bind_ip: String,
 }
 
 impl Default for AppSettings {
@@ -24,6 +27,9 @@ impl Default for AppSettings {
             eulerpool_api_key: String::new(),
             coingecko_api_key: String::new(),
             cache_ttl_minutes: 180,
+            lan_sync_enabled: true,
+            lan_sync_port: crate::sync::DEFAULT_SYNC_PORT,
+            lan_sync_bind_ip: String::new(),
         }
     }
 }

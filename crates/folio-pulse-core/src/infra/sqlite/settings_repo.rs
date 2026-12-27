@@ -6,6 +6,9 @@ use std::collections::HashMap;
 const KEY_EULERPOOL: &str = "eulerpool_api_key";
 const KEY_COINGECKO: &str = "coingecko_api_key";
 const KEY_CACHE_TTL: &str = "cache_ttl_minutes";
+const KEY_LAN_SYNC_ENABLED: &str = "lan_sync_enabled";
+const KEY_LAN_SYNC_PORT: &str = "lan_sync_port";
+const KEY_LAN_SYNC_BIND_IP: &str = "lan_sync_bind_ip";
 
 #[derive(Clone)]
 pub struct SqliteSettingsRepo {
@@ -53,6 +56,24 @@ impl SettingsRepository for SqliteSettingsRepo {
             settings.cache_ttl_minutes = ttl.max(1);
         }
 
+        if let Some(enabled_str) = kv.get(KEY_LAN_SYNC_ENABLED) {
+            settings.lan_sync_enabled = !matches!(
+                enabled_str.trim().to_ascii_lowercase().as_str(),
+                "false" | "0" | "no"
+            );
+        }
+
+        if let Some(port_str) = kv.get(KEY_LAN_SYNC_PORT)
+            && let Ok(port) = port_str.trim().parse::<u16>()
+            && port > 0
+        {
+            settings.lan_sync_port = port;
+        }
+
+        if let Some(bind_ip) = kv.get(KEY_LAN_SYNC_BIND_IP) {
+            settings.lan_sync_bind_ip = bind_ip.trim().to_string();
+        }
+
         Ok(settings)
     }
 
@@ -61,10 +82,21 @@ impl SettingsRepository for SqliteSettingsRepo {
         let tx = conn
             .transaction()
             .map_err(|e| RepoError::Storage(e.to_string()))?;
+        let port = if settings.lan_sync_port == 0 {
+            crate::sync::DEFAULT_SYNC_PORT
+        } else {
+            settings.lan_sync_port
+        };
         let entries = [
             (KEY_EULERPOOL, settings.eulerpool_api_key.trim().to_string()),
             (KEY_COINGECKO, settings.coingecko_api_key.trim().to_string()),
             (KEY_CACHE_TTL, settings.cache_ttl_minutes.max(1).to_string()),
+            (KEY_LAN_SYNC_ENABLED, settings.lan_sync_enabled.to_string()),
+            (KEY_LAN_SYNC_PORT, port.to_string()),
+            (
+                KEY_LAN_SYNC_BIND_IP,
+                settings.lan_sync_bind_ip.trim().to_string(),
+            ),
         ];
         for (k, v) in entries {
             tx.execute(

@@ -21,6 +21,10 @@ impl FolioPulseApp {
                 WorkerEvent::DashboardLoaded(data) => {
                     let has_txs = !data.transactions.is_empty();
                     self.apply_dashboard_data(data);
+                    if !self.sync_config_initialized {
+                        self.sync_config_initialized = true;
+                        self.apply_sync_config_from_settings();
+                    }
                     if !self.initial_refresh_sent && has_txs {
                         self.initial_refresh_sent = true;
                         self.is_refreshing = true;

@@ -19,3 +19,6 @@ chrono.workspace = true
 rfd.workspace = true
 tokio.workspace = true
 dirs.workspace = true
+mdns-sd.workspace = true
+qrcode.workspace = true
+if-addrs.workspace = true

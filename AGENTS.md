@@ -29,7 +29,8 @@ Pure-Rust Cargo workspace for tracking a **EUR-denominated** investment portfoli
 - `crates/folio-pulse-desktop/` — Linux desktop application (`eframe` / `egui`, binary `folio-pulse`):
   - `src/main.rs` — Desktop composition root using `~/.local/share/folio-pulse/folio_pulse.db`.
   - `src/worker.rs` — Non-blocking background thread command/event loop with `egui::Context` repaint wakeups.
-  - `src/ui/` — Desktop UI (`egui` / `eframe`) + separated `src/ui/tests.rs`.
+  - `src/sync_runtime/` (`mod.rs`, `coordinator.rs`, `listener.rs`, `client_ops.rs`, `mdns.rs`, `network.rs`) — Dedicated Desktop LAN sync runtime (`mdns-sd`, `if-addrs`, `LanSyncServer` + `SyncServerEvent` wakeups).
+  - `src/ui/` — Desktop UI (`egui` / `eframe`, including `views/sync_modal/` with `qrcode` texture rendering) + separated `src/ui/tests.rs`.
 
 ## Local Rules
 
@@ -40,10 +41,10 @@ Pure-Rust Cargo workspace for tracking a **EUR-denominated** investment portfoli
   - Keep `folio-pulse-core` strictly free of `egui`, `eframe`, `rfd`, and `dirs` dependencies so it stays cross-compilable to Android (UniFFI).
   - Keep `src/domain/` and `src/ports/` free of `rusqlite`, `ureq`, and `rustls` imports. High-level `services/` must depend only on `ports/` traits for testability; wire concrete adapters only in `bootstrap.rs`.
 - **LAN-Only Sync Invariant**: Never connect sync sockets to public/WAN IPs or hostnames. Always enforce `LanPolicy::StrictLanOnly` in production (`AllowLoopbackForTests` is exclusively for automated local tests).
-- **EUR-Only & Privacy**: All portfolio values are denominated in **EUR (€)**. Never commit API keys, personal ISINs, or personal portfolio data into source code, tests, or `dev/` docs; store API keys only in local SQLite settings or environment variables (`EULERPOOL_API_KEY`, `COINGECKO_API_KEY`).
+- **EUR-Only & Privacy**: All portfolio values are denominated in **EUR (€)**. Never commit API keys, personal ISINs, or personal portfolio data into source code, tests, or docs; store API keys only in local SQLite settings or environment variables (`EULERPOOL_API_KEY`, `COINGECKO_API_KEY`).
 - **Non-Blocking Native Dialogs & Network**: Never run HTTP calls or `rfd::AsyncFileDialog` synchronously on the `egui` UI thread. File dialogs must run inside `crates/folio-pulse-desktop/src/ui/file_dialog.rs`'s Tokio runtime on a background thread.
 - **Non-Destructive SQLite Evolution**: Keep schema migrations in `crates/folio-pulse-core/src/infra/sqlite/migrations.rs` additive (`CREATE TABLE IF NOT EXISTS` / guarded `ALTER TABLE ... ADD COLUMN` / transactional backfill) so existing user databases at `~/.local/share/folio-pulse/folio_pulse.db` upgrade without data loss.
-- **Working Docs (`dev/`)**: Save temporary implementation plans in `dev/`, keep `dev/work-log.md` updated as slices finish, and remove completed plan files before committing.
+- **Plans & Changelog**: Save active repo-specific implementation plans in gitignored `plan/` (removed once reviewed), and record completed milestones/slices in root `CHANGELOG.md`.
 
 ## Verification
 

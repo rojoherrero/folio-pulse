@@ -137,6 +137,7 @@ fn portfolio_service_crud_settings_and_price_cache_all_queries() {
             eulerpool_api_key: "ep_local".into(),
             coingecko_api_key: "cg_local".into(),
             cache_ttl_minutes: 90,
+            ..AppSettings::default()
         })
         .unwrap();
     assert_eq!(saved.cache_ttl_minutes, 90);

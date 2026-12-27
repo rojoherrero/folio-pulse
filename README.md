@@ -1,6 +1,6 @@
 # Folio Pulse
 
-![Rust](https://img.shields.io/badge/Rust-egui%20%2B%20SQLite-CE422B?logo=rust&logoColor=white) ![Storage](https://img.shields.io/badge/storage-SQLite%20%C2%B7%20EUR-003B57?logo=sqlite&logoColor=white) ![Data Sources](https://img.shields.io/badge/data-Eulerpool%20%C2%B7%20CoinGecko%20%C2%B7%20OpenFIGI-6E56CF) ![Tests](https://img.shields.io/badge/tests-45%20passing-brightgreen) ![Coverage](https://img.shields.io/badge/coverage-85.8%25-brightgreen) ![License](https://img.shields.io/badge/license-MIT-blue)
+![Rust](https://img.shields.io/badge/Rust-egui%20%2B%20SQLite-CE422B?logo=rust&logoColor=white) ![Storage](https://img.shields.io/badge/storage-SQLite%20%C2%B7%20EUR-003B57?logo=sqlite&logoColor=white) ![Data Sources](https://img.shields.io/badge/data-Eulerpool%20%C2%B7%20CoinGecko%20%C2%B7%20OpenFIGI-6E56CF) ![Tests](https://img.shields.io/badge/tests-52%20passing-brightgreen) ![Coverage](https://img.shields.io/badge/coverage-85.9%25-brightgreen) ![License](https://img.shields.io/badge/license-MIT-blue)
 
 > [!WARNING]
 > **Work in Progress:** Folio Pulse is currently under heavy development. Features, UI, data-provider integrations, and the local SQLite schema may change frequently. Export your transactions to CSV regularly as a backup.
@@ -19,6 +19,7 @@ A lightweight, pure-Rust desktop application (`egui` / `eframe`) for tracking a 
   - **CoinGecko** for cryptocurrency EUR prices and history (works keyless, optional Demo API key).
   - **OpenFIGI** for free ISIN → ticker/exchange mapping.
 - **Local SQLite storage & smart caching**: Stored in `~/.local/share/folio-pulse/folio_pulse.db` with configurable cache TTL (default 180 minutes) so reopening the app avoids redundant API calls.
+- **Strictly LAN-only bidirectional sync & QR pairing**: Built-in mDNS discovery (`_foliopulse._tcp.local.`), pinned mTLS 1.3 Ed25519 transport (`LanGuard` enforcing private LAN subnets only), one-time 120s QR pairing (with opt-in API key sharing), peer revocation, and live SQLite UI updates.
 
 ## Getting Started
 

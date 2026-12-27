@@ -65,6 +65,7 @@ fn end_to_end_mtls_pairing_bidirectional_sync_soft_delete_and_revocation() {
             eulerpool_api_key: "ep_demo_synthetic_key".into(),
             coingecko_api_key: "cg_demo_synthetic_key".into(),
             cache_ttl_minutes: 180,
+            ..AppSettings::default()
         })
         .unwrap();
 
@@ -251,6 +252,7 @@ fn pairing_without_api_keys_wrong_token_and_wrong_server_pin_are_handled_safely(
             eulerpool_api_key: "secret_must_not_transfer".into(),
             coingecko_api_key: "secret_cg_must_not_transfer".into(),
             cache_ttl_minutes: 180,
+            ..AppSettings::default()
         })
         .unwrap();
 
@@ -513,4 +515,134 @@ fn transport_enforces_mandatory_client_cert_peer_id_match_disarm_stop_and_cursor
     server.stop();
     assert!(TcpStream::connect_timeout(&ep.socket_addr(), Duration::from_millis(200)).is_err());
     assert_eq!(port, ep.port());
+}
+
+#[test]
+fn server_observer_receives_pair_sync_and_rejection_events_and_delete_peer_forgets_peer() {
+    use folio_pulse_core::sync::transport::SyncServerEvent;
+    use std::sync::mpsc;
+
+    let policy = LanPolicy::AllowLoopbackForTests;
+    let loopback = IpAddr::V4(Ipv4Addr::LOCALHOST);
+
+    let desktop_db = SqliteDatabase::open_in_memory().unwrap();
+    let desktop_store = SqliteSyncStore::new(desktop_db.clone());
+    desktop_store.set_device_name("Observer Desktop").unwrap();
+
+    let (tx, rx) = mpsc::channel::<SyncServerEvent>();
+    let observer = Arc::new(move |evt: SyncServerEvent| {
+        let _ = tx.send(evt);
+    });
+
+    let mut server = LanSyncServer::start_with_observer(
+        loopback,
+        0,
+        desktop_store.clone(),
+        policy,
+        Some(observer),
+    )
+    .unwrap();
+    let (desktop_id, _) = desktop_store.load_identity().unwrap();
+    let ep = LanEndpoint::new(loopback, server.port(), policy).unwrap();
+
+    let android_db = SqliteDatabase::open_in_memory().unwrap();
+    let android_store = SqliteSyncStore::new(android_db.clone());
+    android_store.set_device_name("Observer Phone").unwrap();
+    let (android_id, _) = android_store.load_identity().unwrap();
+
+    // 1. Pair event
+    let pairing = Arc::new(
+        PairingSession::start(
+            &desktop_id,
+            vec![loopback],
+            server.port(),
+            true,
+            Duration::from_secs(120),
+            policy,
+        )
+        .unwrap(),
+    );
+    let qr_uri = pairing.qr_uri();
+    server.arm_pairing(pairing);
+    pair_with_qr_uri(&qr_uri, &android_store, policy).unwrap();
+
+    let evt = rx.recv_timeout(Duration::from_secs(3)).unwrap();
+    match evt {
+        SyncServerEvent::PeerPaired {
+            peer_device_id,
+            peer_name,
+            peer_ip,
+            shared_api_keys,
+        } => {
+            assert_eq!(peer_device_id, android_id.device_id);
+            assert_eq!(peer_name, "Observer Phone");
+            assert_eq!(peer_ip, "127.0.0.1");
+            assert!(shared_api_keys);
+        }
+        other => panic!("expected PeerPaired, got {other:?}"),
+    }
+
+    // 2. SyncCompleted event with pulled + pushed counts + cursor advancement on server
+    SqliteAssetRepo::new(android_db.clone())
+        .upsert_asset(&sample_btc())
+        .unwrap();
+    let (_, android_hlc_before) = android_store.load_identity().unwrap();
+    SqliteAssetRepo::new(desktop_db)
+        .upsert_asset(&sample_etf())
+        .unwrap();
+    sync_with_peer(ep, &desktop_id.device_id, &android_store, policy).unwrap();
+
+    let evt = rx.recv_timeout(Duration::from_secs(3)).unwrap();
+    match evt {
+        SyncServerEvent::SyncCompleted(report) => {
+            assert_eq!(report.peer_device_id, android_id.device_id);
+            assert_eq!(report.peer_name, "Observer Phone");
+            assert_eq!(report.pulled.inserted, 1);
+            assert_eq!(report.pushed.inserted, 1);
+        }
+        other => panic!("expected SyncCompleted, got {other:?}"),
+    }
+    let desktop_peer_after = desktop_store.get_peer(&android_id.device_id).unwrap().unwrap();
+    assert_eq!(desktop_peer_after.last_pulled_hlc, android_hlc_before);
+    assert!(desktop_peer_after.last_pulled_price_at.is_empty());
+
+    // Push a quote from Android so server records last_pulled_price_at, then verify second sync skips re-sending it.
+    SqlitePriceCacheRepo::new(android_db)
+        .upsert_quote(&Quote {
+            asset_id: "BTC".into(),
+            price_eur: 91_000.0,
+            prev_close_eur: None,
+            change_24h_pct: Some(1.5),
+            fetched_at: Utc.with_ymd_and_hms(2026, 12, 27, 10, 0, 0).unwrap(),
+        })
+        .unwrap();
+    sync_with_peer(ep, &desktop_id.device_id, &android_store, policy).unwrap();
+    let _ = rx.recv_timeout(Duration::from_secs(3)).unwrap();
+    let desktop_peer_priced = desktop_store.get_peer(&android_id.device_id).unwrap().unwrap();
+    assert!(!desktop_peer_priced.last_pulled_price_at.is_empty());
+
+    // Immediate next sync with no new prices sends 0 quotes (proves known_remote_price_fetched_at was sent).
+    let no_new_price_report =
+        sync_with_peer(ep, &desktop_id.device_id, &android_store, policy).unwrap();
+    let _ = rx.recv_timeout(Duration::from_secs(3)).unwrap();
+    assert_eq!(no_new_price_report.pushed.quotes_updated, 0);
+
+    // 3. Revoke + ConnectionRejected event + delete_peer forgets the peer completely
+    desktop_store.revoke_peer(&android_id.device_id).unwrap();
+    assert!(sync_with_peer(ep, &desktop_id.device_id, &android_store, policy).is_err());
+
+    let evt = rx.recv_timeout(Duration::from_secs(3)).unwrap();
+    match evt {
+        SyncServerEvent::ConnectionRejected { peer_ip, reason } => {
+            assert_eq!(peer_ip, "127.0.0.1");
+            assert!(!reason.is_empty());
+        }
+        other => panic!("expected ConnectionRejected, got {other:?}"),
+    }
+
+    desktop_store.delete_peer(&android_id.device_id).unwrap();
+    assert!(desktop_store.get_peer(&android_id.device_id).unwrap().is_none());
+    assert!(desktop_store.list_peers().unwrap().is_empty());
+
+    server.stop();
 }

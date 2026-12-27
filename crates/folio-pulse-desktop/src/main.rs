@@ -1,9 +1,11 @@
+mod sync_runtime;
 mod ui;
 mod worker;
 
+use crate::sync_runtime::DesktopSyncHandle;
 use crate::ui::app::FolioPulseApp;
 use crate::worker::WorkerHandle;
-use folio_pulse_core::bootstrap::open_sqlite_portfolio_service;
+use folio_pulse_core::bootstrap::open_sqlite_runtime;
 use std::path::PathBuf;
 
 fn default_db_path() -> PathBuf {
@@ -15,10 +17,11 @@ fn default_db_path() -> PathBuf {
 
 fn main() -> eframe::Result<()> {
     let db_path = default_db_path();
-    let service =
-        open_sqlite_portfolio_service(&db_path).expect("failed to initialize SQLite database");
+    let runtime =
+        open_sqlite_runtime(&db_path).expect("failed to initialize SQLite database");
 
-    let worker = WorkerHandle::spawn(service);
+    let worker = WorkerHandle::spawn(runtime.portfolio);
+    let sync = DesktopSyncHandle::spawn(runtime.sync_store);
 
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
@@ -31,6 +34,6 @@ fn main() -> eframe::Result<()> {
     eframe::run_native(
         "Folio Pulse",
         options,
-        Box::new(move |cc| Ok(Box::new(FolioPulseApp::new(cc, worker, db_path)))),
+        Box::new(move |cc| Ok(Box::new(FolioPulseApp::new(cc, worker, sync, db_path)))),
     )
 }

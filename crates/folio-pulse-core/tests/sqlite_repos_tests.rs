@@ -20,7 +20,8 @@ fn sqlite_repositories_roundtrip() {
     let asset_repo = SqliteAssetRepo::new(db.clone());
     let tx_repo = SqliteTransactionRepo::new(db.clone());
     let cache_repo = SqlitePriceCacheRepo::new(db.clone());
-    let settings_repo = SqliteSettingsRepo::new(db);
+    let settings_repo = SqliteSettingsRepo::new(db.clone());
+    let db_for_raw = db;
 
     let asset = Asset {
         id: "IE00B4L5Y983".into(),
@@ -80,9 +81,37 @@ fn sqlite_repositories_roundtrip() {
         eulerpool_api_key: "ep_test_123".into(),
         coingecko_api_key: "cg_test_456".into(),
         cache_ttl_minutes: 240,
+        lan_sync_enabled: false,
+        lan_sync_port: 49123,
+        lan_sync_bind_ip: "192.168.1.42".into(),
     };
     settings_repo.save_settings(&settings).unwrap();
     assert_eq!(settings_repo.load_settings().unwrap(), settings);
+
+    // Port 0 falls back cleanly to DEFAULT_SYNC_PORT when saved.
+    let zero_port = AppSettings {
+        lan_sync_port: 0,
+        ..settings
+    };
+    settings_repo.save_settings(&zero_port).unwrap();
+    assert_eq!(
+        settings_repo.load_settings().unwrap().lan_sync_port,
+        folio_pulse_core::sync::DEFAULT_SYNC_PORT
+    );
+
+    // Raw invalid port "0" in SQLite is ignored on load and preserves default port.
+    {
+        let conn = db_for_raw.lock().unwrap();
+        conn.execute(
+            "UPDATE settings SET value = '0' WHERE key = 'lan_sync_port'",
+            [],
+        )
+        .unwrap();
+    }
+    assert_eq!(
+        settings_repo.load_settings().unwrap().lan_sync_port,
+        folio_pulse_core::sync::DEFAULT_SYNC_PORT
+    );
 }
 
 #[test]

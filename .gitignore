@@ -1,4 +1,5 @@
 /target
+/plan
 /mutants.out
 /mutants.out.old
 Cargo.lock

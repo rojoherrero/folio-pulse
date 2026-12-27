@@ -1,12 +1,8 @@
 mod chrome;
 mod events;
+pub(crate) mod sync_events;
 
-use folio_pulse_core::domain::asset::Asset;
-use folio_pulse_core::domain::dca::{BuyChartMarker, DcaPlan, DcaScheduleItem};
-use folio_pulse_core::domain::portfolio::PortfolioSummary;
-use folio_pulse_core::domain::transaction::Transaction;
-use folio_pulse_core::ports::repository::AppSettings;
-use crate::worker::{WorkerCommand, WorkerHandle};
+use crate::sync_runtime::{DesktopSyncCommand, DesktopSyncHandle};
 use crate::ui::components::donut_chart::AllocationTab;
 use crate::ui::components::performance_chart::ChartRange;
 use crate::ui::theme;
@@ -21,9 +17,16 @@ use crate::ui::views::purchase_modal::{
 use crate::ui::views::settings_modal::{
     SettingsModalAction, SettingsModalState, render_settings_modal,
 };
+use crate::ui::views::sync_modal::{SyncModalState, render_sync_modal};
 use crate::ui::views::transactions::{TransactionsAction, render_transactions};
+use crate::worker::{WorkerCommand, WorkerHandle};
 use egui::{Color32, Margin};
 use events::DialogEvent;
+use folio_pulse_core::domain::asset::Asset;
+use folio_pulse_core::domain::dca::{BuyChartMarker, DcaPlan, DcaScheduleItem};
+use folio_pulse_core::domain::portfolio::PortfolioSummary;
+use folio_pulse_core::domain::transaction::Transaction;
+use folio_pulse_core::ports::repository::AppSettings;
 use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver, Sender};
 
@@ -35,6 +38,7 @@ pub(super) enum ActiveView {
 
 pub struct FolioPulseApp {
     worker: WorkerHandle,
+    sync: DesktopSyncHandle,
     db_path: PathBuf,
     active_view: ActiveView,
     summary: PortfolioSummary,
@@ -51,9 +55,11 @@ pub struct FolioPulseApp {
     dca_modal: DcaModalState,
     csv_modal: CsvImportModalState,
     settings_modal: SettingsModalState,
+    sync_modal: SyncModalState,
     is_refreshing: bool,
     status_banner: Option<(String, Color32)>,
     initial_refresh_sent: bool,
+    sync_config_initialized: bool,
     dialog_tx: Sender<DialogEvent>,
     dialog_rx: Receiver<DialogEvent>,
 }
@@ -62,15 +68,19 @@ impl FolioPulseApp {
     pub fn new(
         cc: &eframe::CreationContext<'_>,
         worker: WorkerHandle,
+        sync: DesktopSyncHandle,
         db_path: PathBuf,
     ) -> Self {
         theme::apply_theme(&cc.egui_ctx);
         worker.bind_egui_context(cc.egui_ctx.clone());
+        sync.bind_egui_context(cc.egui_ctx.clone());
         worker.send(WorkerCommand::LoadDashboard);
+        sync.send(DesktopSyncCommand::RefreshSnapshot);
         let (dialog_tx, dialog_rx) = mpsc::channel();
 
         Self {
             worker,
+            sync,
             db_path,
             active_view: ActiveView::Dashboard,
             summary: PortfolioSummary::default(),
@@ -87,9 +97,11 @@ impl FolioPulseApp {
             dca_modal: DcaModalState::default(),
             csv_modal: CsvImportModalState::default(),
             settings_modal: SettingsModalState::default(),
+            sync_modal: SyncModalState::default(),
             is_refreshing: false,
             status_banner: None,
             initial_refresh_sent: false,
+            sync_config_initialized: false,
             dialog_tx,
             dialog_rx,
         }
@@ -149,12 +161,16 @@ impl FolioPulseApp {
                 self.worker.send(WorkerCommand::SaveSettings(new_settings));
             }
         }
+
+        let sync_action = render_sync_modal(ctx, &mut self.sync_modal);
+        self.handle_sync_modal_action(sync_action);
     }
 }
 
 impl eframe::App for FolioPulseApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.process_worker_events();
+        self.process_sync_events(ctx);
         self.process_dialog_events();
         self.handle_dropped_files(ctx);
 
