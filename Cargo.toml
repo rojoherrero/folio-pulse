@@ -2,6 +2,7 @@
 resolver = "2"
 members = [
     "crates/folio-pulse-core",
+    "crates/folio-pulse-uniffi",
     "crates/folio-pulse-desktop",
 ]
 
@@ -12,6 +13,7 @@ license = "MIT"
 
 [workspace.dependencies]
 folio-pulse-core = { path = "crates/folio-pulse-core" }
+uniffi = { version = "0.33", default-features = false, features = ["macro-scaffolding"] }
 eframe = { version = "0.31", default-features = false, features = ["glow", "wayland", "x11", "default_fonts"] }
 egui = "0.31"
 egui_extras = "0.31"

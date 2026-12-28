@@ -200,8 +200,27 @@ impl PortfolioService {
         self.load_dashboard()
     }
 
+    pub fn get_asset(&self, asset_id: &str) -> Result<Option<Asset>, ServiceError> {
+        Ok(self.assets.get_asset(asset_id)?)
+    }
+
+    pub fn list_transactions(
+        &self,
+        asset_id_filter: Option<&str>,
+    ) -> Result<Vec<Transaction>, ServiceError> {
+        let mut txs = self.transactions.list_transactions()?;
+        if let Some(asset_id) = asset_id_filter.map(str::trim).filter(|s| !s.is_empty()) {
+            txs.retain(|tx| tx.asset_id == asset_id);
+        }
+        Ok(txs)
+    }
+
     pub fn save_settings(&self, settings: AppSettings) -> Result<AppSettings, ServiceError> {
         self.settings.save_settings(&settings)?;
+        self.reload_settings_and_refresh_providers()
+    }
+
+    pub fn reload_settings_and_refresh_providers(&self) -> Result<AppSettings, ServiceError> {
         let loaded = self.settings.load_settings()?;
         if let Some(cb) = &self.on_settings_updated {
             cb(&loaded);

@@ -1,0 +1,28 @@
+[package]
+name = "folio-pulse-uniffi"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Coarse-grained UniFFI FFI facade over folio-pulse-core for Android (Kotlin / Jetpack Compose)"
+
+[lib]
+name = "folio_pulse_uniffi"
+crate-type = ["cdylib", "rlib"]
+
+[[bin]]
+name = "uniffi-bindgen"
+path = "src/bin/uniffi_bindgen.rs"
+required-features = ["bindgen-cli"]
+
+[features]
+default = []
+bindgen-cli = ["uniffi/cli"]
+
+[dependencies]
+folio-pulse-core.workspace = true
+chrono.workspace = true
+thiserror.workspace = true
+uniffi.workspace = true
+
+[dev-dependencies]
+rusqlite.workspace = true
