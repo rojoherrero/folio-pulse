@@ -26,11 +26,13 @@ Pure-Rust Cargo workspace for tracking a **EUR-denominated** investment portfoli
     - `portfolio_service/` (`mod.rs`, `market_refresh.rs`, `csv_ops.rs`, `dca_ops.rs`, `tests.rs`) — Orchestration across repositories and market providers.
   - `src/bootstrap.rs` — Shared SQLite + market-provider composition helper (`open_sqlite_portfolio_service`).
   - `tests/` — Separated integration & unit test suites (`bootstrap_tests.rs`, `domain_service_coverage_tests.rs`, `money_tests.rs`, `providers_tests.rs`, `sqlite_repos_tests.rs`, `sync_hlc_lan_tests.rs`, `sync_merge_tests.rs`, `sync_transport_tests.rs`).
-- `crates/folio-pulse-uniffi/` — Coarse-grained UniFFI FFI facade (`FolioPulseCore`) over `folio-pulse-core` for Android (`cdylib` + `rlib`, workspace-pinned `uniffi-bindgen` binary behind `--features bindgen-cli`), with separated tests in `tests/`.
+- `crates/folio-pulse-uniffi/` — Coarse-grained UniFFI FFI facade (`FolioPulseCore`) over `folio-pulse-core` for Android (`cdylib` + `rlib`, workspace-pinned `uniffi-bindgen` binary behind `--features bindgen-cli`), with separated Rust tests in `tests/`, end-to-end JVM Kotlin FFI tests in `tests/kotlin/`, and offline fixture seeder in `examples/seed_ffi_fixture.rs`.
 - `scripts/` — Android cross-compilation & verification pipeline:
   - `build-android-uniffi.sh` — `cargo-ndk` + workspace `uniffi-bindgen` (`--no-format`) + `llvm-strip` orchestrator producing `jniLibs/{arm64-v8a,x86_64}/libfolio_pulse_uniffi.so` and `kotlin/uniffi/folio_pulse_uniffi/folio_pulse_uniffi.kt`.
   - `verify-android-uniffi.sh` — Standalone ELF `DT_NEEDED` (zero OpenSSL/system SQLite), 16 KB alignment, exported symbol, and Kotlin binding verifier.
+  - `test-kotlin-uniffi.sh` — End-to-end JVM Kotlin FFI test runner (`-Werror` compilation, Android bindings parity diff, offline SQLite seeding, JNA execution).
   - `lib/android-toolchain.sh` — Shared ABI mappings, NDK discovery/validation, and LLVM tool lookup helpers.
+  - `lib/kotlin-toolchain.sh` — Shared JVM, `kotlinc` (`PATH` / SDKMAN / pinned `2.5.0` cache), and pinned `JNA 5.18.1` resolution helpers.
 - `crates/folio-pulse-desktop/` — Linux desktop application (`eframe` / `egui`, binary `folio-pulse`):
   - `src/main.rs` — Desktop composition root using `~/.local/share/folio-pulse/folio_pulse.db`.
   - `src/worker.rs` — Non-blocking background thread command/event loop with `egui::Context` repaint wakeups.
@@ -62,4 +64,5 @@ cargo build --workspace
 cargo llvm-cov -p folio-pulse-core --summary-only --fail-under-lines 85
 cargo mutants -p folio-pulse-core   # mutation testing (configured in .cargo/mutants.toml)
 ./scripts/build-android-uniffi.sh   # when modifying folio-pulse-uniffi or Android build tooling
+./scripts/test-kotlin-uniffi.sh     # end-to-end Rust-to-Kotlin JVM FFI invocation check
 ```

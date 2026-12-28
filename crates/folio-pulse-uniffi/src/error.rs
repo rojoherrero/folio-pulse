@@ -6,38 +6,38 @@ use thiserror::Error;
 
 #[derive(Debug, Clone, PartialEq, Eq, Error, uniffi::Error)]
 pub enum FolioPulseError {
-    #[error("storage error: {message}")]
-    Storage { message: String },
+    #[error("storage error: {detail}")]
+    Storage { detail: String },
 
-    #[error("validation error: {message}")]
-    Validation { message: String },
+    #[error("validation error: {detail}")]
+    Validation { detail: String },
 
-    #[error("not found: {message}")]
-    NotFound { message: String },
+    #[error("not found: {detail}")]
+    NotFound { detail: String },
 
-    #[error("market data error: {message}")]
-    MarketData { message: String },
+    #[error("market data error: {detail}")]
+    MarketData { detail: String },
 
     #[error("LAN-only policy rejected {ip}: {reason}")]
     LanPolicy { ip: String, reason: String },
 
-    #[error("pairing error: {message}")]
-    Pairing { message: String },
+    #[error("pairing error: {detail}")]
+    Pairing { detail: String },
 
-    #[error("unauthorized peer: {message}")]
-    UnauthorizedPeer { message: String },
+    #[error("unauthorized peer: {detail}")]
+    UnauthorizedPeer { detail: String },
 
-    #[error("sync error: {message}")]
-    Sync { message: String },
+    #[error("sync error: {detail}")]
+    Sync { detail: String },
 
-    #[error("internal error: {message}")]
-    Internal { message: String },
+    #[error("internal error: {detail}")]
+    Internal { detail: String },
 }
 
 impl From<RepoError> for FolioPulseError {
     fn from(err: RepoError) -> Self {
         Self::Storage {
-            message: err.to_string(),
+            detail: err.to_string(),
         }
     }
 }
@@ -45,7 +45,7 @@ impl From<RepoError> for FolioPulseError {
 impl From<ProviderError> for FolioPulseError {
     fn from(err: ProviderError) -> Self {
         Self::MarketData {
-            message: err.to_string(),
+            detail: err.to_string(),
         }
     }
 }
@@ -55,7 +55,7 @@ impl From<ServiceError> for FolioPulseError {
         match err {
             ServiceError::Repo(e) => Self::from(e),
             ServiceError::Provider(e) => Self::from(e),
-            ServiceError::Validation(message) => Self::Validation { message },
+            ServiceError::Validation(detail) => Self::Validation { detail },
         }
     }
 }
@@ -64,12 +64,12 @@ impl From<SyncError> for FolioPulseError {
     fn from(err: SyncError) -> Self {
         match err {
             SyncError::NonLanAddress { ip, reason } => Self::LanPolicy { ip, reason },
-            SyncError::Pairing(message) => Self::Pairing { message },
-            SyncError::UnauthorizedPeer(message) => Self::UnauthorizedPeer { message },
-            SyncError::InvalidPayload(message) => Self::Validation { message },
+            SyncError::Pairing(detail) => Self::Pairing { detail },
+            SyncError::UnauthorizedPeer(detail) => Self::UnauthorizedPeer { detail },
+            SyncError::InvalidPayload(detail) => Self::Validation { detail },
             SyncError::Repo(e) => Self::from(e),
             other => Self::Sync {
-                message: other.to_string(),
+                detail: other.to_string(),
             },
         }
     }

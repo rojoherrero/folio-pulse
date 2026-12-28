@@ -18,7 +18,7 @@ pub use sync::{
 pub fn parse_iso_date(date_iso: &str) -> Result<NaiveDate, FolioPulseError> {
     NaiveDate::parse_from_str(date_iso.trim(), "%Y-%m-%d").map_err(|_| {
         FolioPulseError::Validation {
-            message: format!(
+            detail: format!(
                 "invalid ISO date '{date_iso}' (expected YYYY-MM-DD, e.g. 2026-12-28)"
             ),
         }

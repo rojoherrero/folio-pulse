@@ -1,6 +1,6 @@
 # Folio Pulse
 
-![Rust](https://img.shields.io/badge/Rust-egui%20%2B%20SQLite-CE422B?logo=rust&logoColor=white) ![Storage](https://img.shields.io/badge/storage-SQLite%20%C2%B7%20EUR-003B57?logo=sqlite&logoColor=white) ![Data Sources](https://img.shields.io/badge/data-Eulerpool%20%C2%B7%20CoinGecko%20%C2%B7%20OpenFIGI-6E56CF) ![Tests](https://img.shields.io/badge/tests-57%20passing-brightgreen) ![Coverage](https://img.shields.io/badge/coverage-86.8%25-brightgreen) ![License](https://img.shields.io/badge/license-MIT-blue)
+![Rust](https://img.shields.io/badge/Rust-egui%20%2B%20SQLite-CE422B?logo=rust&logoColor=white) ![Storage](https://img.shields.io/badge/storage-SQLite%20%C2%B7%20EUR-003B57?logo=sqlite&logoColor=white) ![Data Sources](https://img.shields.io/badge/data-Eulerpool%20%C2%B7%20CoinGecko%20%C2%B7%20OpenFIGI-6E56CF) ![Tests](https://img.shields.io/badge/tests-68%20passing-brightgreen) ![Coverage](https://img.shields.io/badge/coverage-86.8%25-brightgreen) ![License](https://img.shields.io/badge/license-MIT-blue)
 
 > [!WARNING]
 > **Work in Progress:** Folio Pulse is currently under heavy development. Features, UI, data-provider integrations, and the local SQLite schema may change frequently. Export your transactions to CSV regularly as a backup.
@@ -43,6 +43,7 @@ cargo test --workspace
 cargo clippy --workspace --all-targets -- -D warnings
 cargo llvm-cov -p folio-pulse-core --summary-only --fail-under-lines 85
 cargo mutants -p folio-pulse-core
+./scripts/test-kotlin-uniffi.sh
 ```
 
 ## Android Cross-Compilation (UniFFI)
@@ -100,6 +101,20 @@ The pipeline scopes `-Wl,-z,max-page-size=16384` exclusively to the Android Rust
 - Only Android Bionic/NDK `DT_NEEDED` libraries are linked (zero OpenSSL `libssl`/`libcrypto` and zero system `libsqlite` — `rusqlite` is bundled and TLS uses `rustls` + `ring`)
 - `LOAD` segment alignment is at least `0x4000` (16 KB)
 - Exported `uniffi_folio_pulse_uniffi_` dynamic symbols and expected Kotlin facade symbols exist
+
+### End-to-End Kotlin/JVM FFI Verification
+
+Verify that the generated Kotlin bindings compile cleanly with `-Werror` and execute end-to-end against the compiled `libfolio_pulse_uniffi.so` library on the host JVM (including byte-for-byte parity diff against Android-generated bindings when present):
+
+```bash
+# Optional: check JVM, Kotlin, and JNA prerequisites only
+./scripts/test-kotlin-uniffi.sh --check
+
+# Build host cdylib, diff bindings vs target/android-uniffi, compile, and run JVM FFI tests
+./scripts/test-kotlin-uniffi.sh
+```
+
+Verified toolchain: `OpenJDK 25`, `Kotlin 2.5.0` (auto-discovered via `PATH`, SDKMAN `sdk install kotlin`, or cached pinned zip), and `JNA 5.18.1` (auto-cached with SHA-256 verification). Useful flags: `--profile <debug|release>`, `--out-dir <path>`, `--android-out-dir <path>`, `--tools-dir <path>`, `--kotlinc <path>`, `--jna-jar <path>`, `--locked`, `--offline`, `--check`.
 
 ## Market Data Attribution
 - European ETF/ETC market data powered by **Eulerpool**

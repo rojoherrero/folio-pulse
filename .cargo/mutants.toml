@@ -7,6 +7,7 @@ exclude_globs = [
     "crates/folio-pulse-desktop/**",
     "crates/folio-pulse-uniffi/src/dto.rs",
     "crates/folio-pulse-uniffi/src/bin/**",
+    "crates/folio-pulse-uniffi/examples/**",
 ]
 exclude_re = [
     ".*_for_tests",
