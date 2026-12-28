@@ -268,3 +268,60 @@ fn saves_dca_plan_and_logs_one_click_dca_occurrence() {
     assert!((dash2.transactions[0].quantity - 3.0).abs() < 1e-6);
     assert_eq!(dash2.buy_markers.len(), 1);
 }
+
+#[test]
+fn get_asset_list_transactions_and_reload_settings_helpers_work() {
+    let (service, asset_repo, _) = make_service(100.0);
+    let etf = Asset {
+        id: "IE00B4L5Y983".into(),
+        name: "Test World ETF".into(),
+        isin: Some("IE00B4L5Y983".into()),
+        ticker: "EUNL".into(),
+        exchange: "XETRA".into(),
+        coingecko_id: None,
+        asset_type: AssetType::Etf,
+        category: "Global Equity".into(),
+        ter_pct: Some(0.20),
+    };
+    let btc = Asset::bitcoin();
+    asset_repo.upsert_asset(&etf).unwrap();
+    asset_repo.upsert_asset(&btc).unwrap();
+
+    assert_eq!(service.get_asset("IE00B4L5Y983").unwrap(), Some(etf.clone()));
+    assert_eq!(service.get_asset("MISSING").unwrap(), None);
+
+    let today = Utc::now().date_naive();
+    service
+        .record_transaction(RecordTransactionRequest {
+            asset: etf,
+            kind: TransactionKind::Buy,
+            date: today,
+            input_mode: PurchaseInputMode::ByQuantity,
+            amount_or_quantity: 2.0,
+            manual_unit_price_eur: Some(100.0),
+            fee_eur: 0.0,
+            notes: String::new(),
+        })
+        .unwrap();
+    service
+        .record_transaction(RecordTransactionRequest {
+            asset: btc,
+            kind: TransactionKind::Buy,
+            date: today,
+            input_mode: PurchaseInputMode::ByQuantity,
+            amount_or_quantity: 0.01,
+            manual_unit_price_eur: Some(80_000.0),
+            fee_eur: 0.0,
+            notes: String::new(),
+        })
+        .unwrap();
+
+    assert_eq!(service.list_transactions(None).unwrap().len(), 2);
+    assert_eq!(service.list_transactions(Some("  ")).unwrap().len(), 2);
+    let btc_only = service.list_transactions(Some("BTC")).unwrap();
+    assert_eq!(btc_only.len(), 1);
+    assert_eq!(btc_only[0].asset_id, "BTC");
+
+    let reloaded = service.reload_settings_and_refresh_providers().unwrap();
+    assert_eq!(reloaded.cache_ttl_minutes, AppSettings::default().cache_ttl_minutes);
+}

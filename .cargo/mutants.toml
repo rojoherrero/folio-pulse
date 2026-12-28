@@ -5,6 +5,11 @@
 exclude_globs = [
     "crates/folio-pulse-core/src/**/tests.rs",
     "crates/folio-pulse-desktop/**",
+    "crates/folio-pulse-uniffi/src/dto.rs",
+    "crates/folio-pulse-uniffi/src/bin/**",
+]
+exclude_re = [
+    ".*_for_tests",
 ]
 timeout_multiplier = 4.0
 minimum_test_timeout = 30
