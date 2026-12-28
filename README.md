@@ -45,6 +45,62 @@ cargo llvm-cov -p folio-pulse-core --summary-only --fail-under-lines 85
 cargo mutants -p folio-pulse-core
 ```
 
+## Android Cross-Compilation (UniFFI)
+
+Build the Android shared libraries (`libfolio_pulse_uniffi.so`) and matching Kotlin bindings (`folio_pulse_uniffi.kt`) from `crates/folio-pulse-uniffi` with a reproducible 3-script pipeline:
+
+- `scripts/build-android-uniffi.sh` — CLI orchestrator (`cargo-ndk` build, `uniffi-bindgen --no-format`, NDK `llvm-strip`, optional verification)
+- `scripts/verify-android-uniffi.sh` — Standalone ELF (`DT_NEEDED`, 16 KB alignment, exported UniFFI symbols) and Kotlin bindings verifier
+- `scripts/lib/android-toolchain.sh` — Shared ABI mapping, NDK discovery/validation, and LLVM tool lookup helpers
+
+### Prerequisites (Verified Versions)
+
+| Component | Verified Version | Setup |
+|---|---|---|
+| Rust toolchain | `rustc 1.100.1` | `rustup` |
+| Rust Android targets | `aarch64-linux-android`, `x86_64-linux-android` | `rustup target add aarch64-linux-android x86_64-linux-android` |
+| Android NDK (LTS) | `r27c` (`27.2.12479018`, 16 KB page-size support) | Install via Android Studio / `sdkmanager "ndk;27.2.12479018"` and set `ANDROID_NDK_HOME` (or install under `$ANDROID_HOME/ndk/<version>`) |
+| `cargo-ndk` | `4.1.2` | `cargo install --locked cargo-ndk` |
+| `uniffi-bindgen` | `0.33` (workspace-pinned) | Built automatically from `folio-pulse-uniffi --features bindgen-cli` (no global install needed) |
+
+### Building & Verifying Artifacts
+
+```bash
+# Optional: check toolchain & NDK without building
+./scripts/build-android-uniffi.sh --check
+
+# Build arm64-v8a + x86_64 release .so files and Kotlin bindings
+./scripts/build-android-uniffi.sh
+
+# Optional: re-run artifact verification standalone (e.g., in CI)
+./scripts/verify-android-uniffi.sh
+```
+
+Useful flags for `build-android-uniffi.sh`:
+- `--out-dir <path>` — Output directory (default: `target/android-uniffi`)
+- `--profile <release|debug>` — Cargo profile (default: `release`)
+- `--platform <api>` — Android API level / `minSdk` (default: `$ANDROID_MIN_SDK` or `26`)
+- `--targets <csv>` — Comma-separated ABIs (default: `arm64-v8a,x86_64`)
+- `--ndk-home <path>` — Override NDK location
+- `--locked` / `--offline` — Forward flags to Cargo
+- `--skip-verify` — Skip post-build ELF and Kotlin binding checks
+
+Expected outputs:
+
+```text
+target/android-uniffi/
+├── jniLibs/
+│   ├── arm64-v8a/libfolio_pulse_uniffi.so
+│   └── x86_64/libfolio_pulse_uniffi.so
+└── kotlin/uniffi/folio_pulse_uniffi/folio_pulse_uniffi.kt
+```
+
+The pipeline scopes `-Wl,-z,max-page-size=16384` exclusively to the Android Rust targets (Android 15+ 16 KB page alignment) and automatically verifies:
+- ELF target architecture (`AArch64` / `Advanced Micro Devices X86-64`)
+- Only Android Bionic/NDK `DT_NEEDED` libraries are linked (zero OpenSSL `libssl`/`libcrypto` and zero system `libsqlite` — `rusqlite` is bundled and TLS uses `rustls` + `ring`)
+- `LOAD` segment alignment is at least `0x4000` (16 KB)
+- Exported `uniffi_folio_pulse_uniffi_` dynamic symbols and expected Kotlin facade symbols exist
+
 ## Market Data Attribution
 - European ETF/ETC market data powered by **Eulerpool**
 - Bitcoin (BTC) market data powered by **CoinGecko**

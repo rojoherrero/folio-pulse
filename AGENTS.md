@@ -26,6 +26,11 @@ Pure-Rust Cargo workspace for tracking a **EUR-denominated** investment portfoli
     - `portfolio_service/` (`mod.rs`, `market_refresh.rs`, `csv_ops.rs`, `dca_ops.rs`, `tests.rs`) — Orchestration across repositories and market providers.
   - `src/bootstrap.rs` — Shared SQLite + market-provider composition helper (`open_sqlite_portfolio_service`).
   - `tests/` — Separated integration & unit test suites (`bootstrap_tests.rs`, `domain_service_coverage_tests.rs`, `money_tests.rs`, `providers_tests.rs`, `sqlite_repos_tests.rs`, `sync_hlc_lan_tests.rs`, `sync_merge_tests.rs`, `sync_transport_tests.rs`).
+- `crates/folio-pulse-uniffi/` — Coarse-grained UniFFI FFI facade (`FolioPulseCore`) over `folio-pulse-core` for Android (`cdylib` + `rlib`, workspace-pinned `uniffi-bindgen` binary behind `--features bindgen-cli`), with separated tests in `tests/`.
+- `scripts/` — Android cross-compilation & verification pipeline:
+  - `build-android-uniffi.sh` — `cargo-ndk` + workspace `uniffi-bindgen` (`--no-format`) + `llvm-strip` orchestrator producing `jniLibs/{arm64-v8a,x86_64}/libfolio_pulse_uniffi.so` and `kotlin/uniffi/folio_pulse_uniffi/folio_pulse_uniffi.kt`.
+  - `verify-android-uniffi.sh` — Standalone ELF `DT_NEEDED` (zero OpenSSL/system SQLite), 16 KB alignment, exported symbol, and Kotlin binding verifier.
+  - `lib/android-toolchain.sh` — Shared ABI mappings, NDK discovery/validation, and LLVM tool lookup helpers.
 - `crates/folio-pulse-desktop/` — Linux desktop application (`eframe` / `egui`, binary `folio-pulse`):
   - `src/main.rs` — Desktop composition root using `~/.local/share/folio-pulse/folio_pulse.db`.
   - `src/worker.rs` — Non-blocking background thread command/event loop with `egui::Context` repaint wakeups.
@@ -56,4 +61,5 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo build --workspace
 cargo llvm-cov -p folio-pulse-core --summary-only --fail-under-lines 85
 cargo mutants -p folio-pulse-core   # mutation testing (configured in .cargo/mutants.toml)
+./scripts/build-android-uniffi.sh   # when modifying folio-pulse-uniffi or Android build tooling
 ```
