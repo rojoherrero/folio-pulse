@@ -82,7 +82,7 @@ impl SyncBridge {
     pub fn set_device_name(&self, name: &str) -> Result<FfiSyncStatus, FolioPulseError> {
         if name.trim().is_empty() {
             return Err(FolioPulseError::Validation {
-                message: "device name cannot be empty".into(),
+                detail: "device name cannot be empty".into(),
             });
         }
         self.store.set_device_name(name)?;
@@ -115,12 +115,12 @@ impl SyncBridge {
         let peer_id_trimmed = peer_id.trim();
         if peer_id_trimmed.is_empty() {
             return Err(FolioPulseError::Validation {
-                message: "peer_id is required".into(),
+                detail: "peer_id is required".into(),
             });
         }
         if port == 0 {
             return Err(FolioPulseError::Validation {
-                message: "LAN sync port must be greater than zero".into(),
+                detail: "LAN sync port must be greater than zero".into(),
             });
         }
         let ip = parse_strict_ip(lan_host)?;
@@ -184,7 +184,7 @@ impl SyncBridge {
         let trimmed = peer_id.trim();
         if trimmed.is_empty() {
             return Err(FolioPulseError::Validation {
-                message: "peer_id is required".into(),
+                detail: "peer_id is required".into(),
             });
         }
         self.store.revoke_peer(trimmed)?;
@@ -195,7 +195,7 @@ impl SyncBridge {
         let trimmed = peer_id.trim();
         if trimmed.is_empty() {
             return Err(FolioPulseError::Validation {
-                message: "peer_id is required".into(),
+                detail: "peer_id is required".into(),
             });
         }
         self.store.delete_peer(trimmed)?;
@@ -206,7 +206,7 @@ impl SyncBridge {
 fn parse_strict_ip(raw: &str) -> Result<IpAddr, FolioPulseError> {
     let trimmed = raw.trim();
     trimmed.parse::<IpAddr>().map_err(|_| FolioPulseError::Validation {
-        message: format!(
+        detail: format!(
             "invalid IP address '{raw}' (DNS hostnames are forbidden for LAN-only sync)"
         ),
     })
@@ -226,6 +226,6 @@ fn count_pending_local_changes(
 
 fn lock_poisoned(resource: &str) -> FolioPulseError {
     FolioPulseError::Internal {
-        message: format!("{resource} lock poisoned"),
+        detail: format!("{resource} lock poisoned"),
     }
 }

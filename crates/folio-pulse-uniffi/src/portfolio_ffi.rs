@@ -158,13 +158,13 @@ impl PortfolioBridge {
         let trimmed = asset_id.trim();
         if trimmed.is_empty() {
             return Err(FolioPulseError::Validation {
-                message: "asset_id is required".into(),
+                detail: "asset_id is required".into(),
             });
         }
         self.service
             .get_asset(trimmed)?
             .ok_or_else(|| FolioPulseError::NotFound {
-                message: format!("tracked asset '{trimmed}' not found"),
+                detail: format!("tracked asset '{trimmed}' not found"),
             })
     }
 }

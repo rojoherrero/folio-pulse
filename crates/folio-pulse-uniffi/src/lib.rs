@@ -188,17 +188,17 @@ impl FolioPulseCore {
     ) -> Result<Arc<Self>, FolioPulseError> {
         if db_path.as_os_str().is_empty() {
             return Err(FolioPulseError::Validation {
-                message: "db_path cannot be empty".into(),
+                detail: "db_path cannot be empty".into(),
             });
         }
         if let Some(parent) = db_path.parent().filter(|p| !p.as_os_str().is_empty()) {
             fs::create_dir_all(parent).map_err(|e| FolioPulseError::Storage {
-                message: format!("create db directory '{}': {e}", parent.display()),
+                detail: format!("create db directory '{}': {e}", parent.display()),
             })?;
         }
         if !key_storage_dir.as_os_str().is_empty() {
             fs::create_dir_all(key_storage_dir).map_err(|e| FolioPulseError::Storage {
-                message: format!(
+                detail: format!(
                     "create key storage directory '{}': {e}",
                     key_storage_dir.display()
                 ),

@@ -203,3 +203,33 @@
 - `cargo llvm-cov -p folio-pulse-core --offline --summary-only --fail-under-lines 85`: **86.78% line coverage** (PASS)
 - `cargo mutants -p folio-pulse-core --cargo-arg=--offline` on modified core files (`asset.rs`, `evaluator.rs`, `coingecko.rs`, `composite.rs`, `csv_ops.rs`): **96 / 102 viable mutants killed = 94.12% mutation score** (0 missed in `asset.rs`, `composite.rs`, and `csv_ops.rs`)
 - Audit: max non-test `.rs` file **327 LOC** (≤ 350 LOC ceiling); **0** desktop/UI deps in `folio-pulse-core`; **0** inline `mod tests {` blocks; **0** remaining altcoin/non-TLS crypto references outside legacy DB/serde compatibility aliases and tests
+
+## 2026-12-28 — Milestone 4: UniFFI Bridge, Android Cross-Compilation & Kotlin FFI Verification
+
+### Summary of Changes
+- **UniFFI Facade (`crates/folio-pulse-uniffi/`, issue `#2`)**:
+  - Added `FolioPulseCore` coarse-grained facade (`lib.rs`, `portfolio_ffi.rs`, `sync_ffi.rs`, `dto.rs`, `error.rs`, `mappers/{mod,portfolio,sync}.rs`) over `folio-pulse-core` with `LanPolicy::StrictLanOnly` hard-enforced in production, `FfiSyncEventListener` callback interface, and workspace-pinned `uniffi-bindgen` (`--features bindgen-cli`).
+  - Added separated Rust integration & unit test suites (`tests/{facade_portfolio_tests,facade_sync_tests,mappers_error_tests}.rs`).
+- **Android Cross-Compilation Pipeline (`scripts/`, issue `#3`)**:
+  - Added `build-android-uniffi.sh`, `verify-android-uniffi.sh`, and `lib/android-toolchain.sh` producing 16 KB-aligned `arm64-v8a` & `x86_64` `libfolio_pulse_uniffi.so` artifacts and `folio_pulse_uniffi.kt`, verifying zero OpenSSL / system SQLite dynamic dependencies.
+- **End-to-End Kotlin/JVM FFI Verification & Codegen Fix (issue `#4`)**:
+  - **Fixed Kotlin `Throwable.message` collision in `FolioPulseError`**: Compiling the generated UniFFI 0.33 Kotlin bindings with `kotlinc 2.5.0` caught a real collision where struct variants with a `message: String` field generated both `val message: String` and `override val message`. Renamed `message` → `detail` across `crates/folio-pulse-uniffi/src/{error,lib,portfolio_ffi,sync_ffi,mappers/mod}.rs` while preserving typed `LanPolicy { ip, reason }` and unchanged `Display` formatting.
+  - Added offline fixture seeder example (`crates/folio-pulse-uniffi/examples/seed_ffi_fixture.rs`, excluded in `.cargo/mutants.toml`).
+  - Added dependency-free Kotlin FFI test suite (`crates/folio-pulse-uniffi/tests/kotlin/FolioPulseCoreFfiTest.kt`) exercising `open`, `getDashboardSnapshot`, `lookupPriceOnDate`, `recordPurchase`, `listTransactions`, `logDcaOccurrence`, `refreshMarketData`, `saveSettings`, `getSyncStatus`, `setDeviceName`, `FolioPulseException` propagation (`Validation`, `NotFound`, `LanPolicy` strict enforcement), and `FfiSyncEventListener` callback marshaling.
+  - Added reproducible runner `scripts/test-kotlin-uniffi.sh` and `scripts/lib/kotlin-toolchain.sh` (auto-discovers `kotlinc` via `PATH`, SDKMAN, or SHA-256-verified Kotlin `2.5.0` cache + JNA `5.18.1`, enforces byte-for-byte parity diff against Android-generated bindings, compiles with `-Werror`, and runs on `OpenJDK 25`).
+  - Updated `README.md` and `AGENTS.md` with Kotlin FFI verification documentation and updated badges.
+
+### Verification
+- `./scripts/build-android-uniffi.sh --offline`: **PASS**
+  - `arm64-v8a`: `4.7M`, `DT_NEEDED=[libdl.so libm.so libc.so]`, 16 KB `LOAD` align OK
+  - `x86_64`: `5.2M`, `DT_NEEDED=[libdl.so libm.so libc.so]`, 16 KB `LOAD` align OK
+  - Kotlin bindings: `148K`
+- `./scripts/test-kotlin-uniffi.sh --offline` (`OpenJDK 25`, SDKMAN `kotlinc 2.5.0`, `JNA 5.18.1`): **4 passed, 0 failed**, zero-diff parity vs Android bindings, `-Werror` clean
+- `cargo test --workspace --offline`: **68 passed** (16 suites, 0 failed)
+- `cargo clippy --workspace --all-targets --offline -- -D warnings` & `-p folio-pulse-uniffi --all-targets --features bindgen-cli`: **0 warnings, 0 errors**
+- `cargo build --workspace --offline`: **Success**
+- `cargo llvm-cov -p folio-pulse-core --offline --summary-only --fail-under-lines 85`: **86.82% line coverage** (PASS)
+- `cargo llvm-cov -p folio-pulse-uniffi --offline --summary-only`: **91.93% line coverage**
+- `cargo mutants -p folio-pulse-uniffi -j 8 --cargo-arg=--offline`: **37 / 39 viable killed = 94.87%** (`37 caught`, `2 missed`, `0 timeout`, `64 unviable`)
+- `cargo mutants -p folio-pulse-core -j 8 --cargo-arg=--offline` (full-crate sweep, 1,347 mutants): **867 caught**, `13 timeouts`, `301 missed`, `166 unviable` (`880 / 1,181 = 74.51%` caught+timeout / `73.41%` strictly caught)
+- Audits: **0** forbidden UI/desktop/UniFFI imports in `folio-pulse-core/src`; **0** inline `mod tests {` blocks; max non-test `.rs`/`.sh` file **327 LOC** (≤ 350 LOC)
