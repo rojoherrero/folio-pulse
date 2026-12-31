@@ -304,5 +304,54 @@ fun main(args: Array<String>) {
         }
     }
 
+    runner.run("open_with_secret_key_sealing_and_fail_closed") {
+        val sealedDb = File(freshRootDir, "sealed/folio_pulse.db")
+        val sealedKeys = File(freshRootDir, "sealed/keys")
+        val keyA = ByteArray(32) { 0x42.toByte() }
+        val keyB = ByteArray(32) { 0x24.toByte() }
+
+        assertThrows<FolioPulseException.Validation>("short secret key rejected") {
+            FolioPulseCore.openWithSecretKey(sealedDb.absolutePath, sealedKeys.absolutePath, ByteArray(16))
+        }
+
+        val deviceId = FolioPulseCore.openWithSecretKey(
+            sealedDb.absolutePath,
+            sealedKeys.absolutePath,
+            keyA,
+        ).use { core ->
+            core.saveSettings(
+                FfiAppSettings(
+                    eulerpoolApiKey = "ep_sealed_kotlin_ffi",
+                    coingeckoApiKey = "cg_sealed_kotlin_ffi",
+                    hasEulerpoolApiKey = true,
+                    hasCoingeckoApiKey = true,
+                    cacheTtlMinutes = 60uL,
+                    lanSyncEnabled = true,
+                    lanSyncPort = 47832u,
+                    lanSyncBindIp = "",
+                ),
+            )
+            core.getSyncStatus().localDeviceId
+        }
+
+        assertThrows<FolioPulseException.Storage>("wrong secret key fails closed") {
+            FolioPulseCore.openWithSecretKey(sealedDb.absolutePath, sealedKeys.absolutePath, keyB)
+        }
+        assertThrows<FolioPulseException.Storage>("unsealed open fails closed on sealed DB") {
+            FolioPulseCore.open(sealedDb.absolutePath, sealedKeys.absolutePath)
+        }
+
+        FolioPulseCore.openWithSecretKey(
+            sealedDb.absolutePath,
+            sealedKeys.absolutePath,
+            keyA,
+        ).use { reopened ->
+            assertEq(deviceId, reopened.getSyncStatus().localDeviceId, "sealed deviceId preserved")
+            val snap = reopened.getDashboardSnapshot(FfiTimeframe.ALL, FfiAllocationMode.ASSET)
+            assertEq("ep_sealed_kotlin_ffi", snap.settings.eulerpoolApiKey, "unsealed eulerpool key")
+            assertEq("cg_sealed_kotlin_ffi", snap.settings.coingeckoApiKey, "unsealed coingecko key")
+        }
+    }
+
     runner.finish()
 }

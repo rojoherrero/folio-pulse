@@ -233,3 +233,18 @@
 - `cargo mutants -p folio-pulse-uniffi -j 8 --cargo-arg=--offline`: **37 / 39 viable killed = 94.87%** (`37 caught`, `2 missed`, `0 timeout`, `64 unviable`)
 - `cargo mutants -p folio-pulse-core -j 8 --cargo-arg=--offline` (full-crate sweep, 1,347 mutants): **867 caught**, `13 timeouts`, `301 missed`, `166 unviable` (`880 / 1,181 = 74.51%` caught+timeout / `73.41%` strictly caught)
 - Audits: **0** forbidden UI/desktop/UniFFI imports in `folio-pulse-core/src`; **0** inline `mod tests {` blocks; max non-test `.rs`/`.sh` file **327 LOC** (≤ 350 LOC)
+
+## 2026-12-31 — AES-256-GCM Envelope Secret Sealing for Android KeyStore Integration
+
+### Summary of Changes
+- **Envelope Cipher (`crates/folio-pulse-core/src/sync/secret_cipher.rs`)**: Added `SecretCipher` (`ring::aead::AES_256_GCM` with random 12-byte nonces and field-scoped AAD) to seal `sync_identity.key_pkcs8_der` (`FPENC1` binary header) and optional market-data API keys (`fpenc1:<base64url>` prefix) at rest in SQLite with zero schema changes and zero new Cargo dependencies.
+- **Additive SQLite & Bootstrap Support (`db.rs`, `migrations.rs`, `sync_repo/mod.rs`, `settings_repo.rs`, `bootstrap.rs`)**: Added `open_sqlite_runtime_with_secret_key` while keeping Desktop's unsealed `open_sqlite_runtime` 100% backwards-compatible. Opening an existing unsealed DB with a key transparently migrates and seals existing secrets in place; opening a sealed DB without a key or with a mismatched key fails closed.
+- **Additive UniFFI Constructor (`crates/folio-pulse-uniffi/src/lib.rs`)**: Exposed `FolioPulseCore::open_with_secret_key(db_path, key_storage_dir, secret_key)` validating exact 32-byte key length (`FolioPulseError::Validation`) and eagerly verifying identity & settings decryption on open.
+- **Separated Tests**: Added `crates/folio-pulse-core/tests/secret_cipher_tests.rs`, `crates/folio-pulse-uniffi/tests/facade_secret_key_tests.rs`, and `open_with_secret_key_sealing_and_fail_closed` in `FolioPulseCoreFfiTest.kt`.
+
+### Verification
+- `cargo test --workspace --offline`: **72 passed** (18 suites, 0 failed)
+- `cargo clippy --workspace --all-targets --offline -- -D warnings`: **0 warnings, 0 errors**
+- `cargo llvm-cov -p folio-pulse-core --offline --summary-only --fail-under-lines 85`: **87.23% line coverage** (PASS)
+- `cargo mutants -p folio-pulse-core -f crates/folio-pulse-core/src/sync/secret_cipher.rs --cargo-arg=--offline`: **20 / 20 viable mutants killed (100%)**
+- `./scripts/build-android-uniffi.sh --locked --offline` & `./scripts/test-kotlin-uniffi.sh --offline`: **PASS**

@@ -9,6 +9,7 @@ use crate::sync::SyncError;
 use crate::sync::cert::{DeviceIdentity, sanitize_device_name};
 use crate::sync::hlc::{current_unix_ms, receive_hlc};
 use crate::sync::protocol::OptionalApiKeys;
+use crate::sync::secret_cipher::{AAD_SYNC_IDENTITY_KEY, SecretCipher};
 use chrono::Utc;
 use rusqlite::{OptionalExtension, params};
 use std::collections::HashSet;
@@ -44,24 +45,53 @@ impl SqliteSyncStore {
 
     pub fn load_identity(&self) -> Result<(DeviceIdentity, String), RepoError> {
         let conn = self.db.lock()?;
-        conn.query_row(
-            "SELECT device_id, device_name, cert_der, key_pkcs8_der, cert_sha256, last_hlc
-             FROM sync_identity
-             WHERE id = 1",
-            [],
-            |row| {
-                let identity = DeviceIdentity {
-                    device_id: row.get(0)?,
-                    device_name: row.get(1)?,
-                    cert_der: row.get(2)?,
-                    key_pkcs8_der: row.get(3)?,
-                    cert_sha256: row.get(4)?,
-                };
-                let last_hlc: String = row.get(5)?;
-                Ok((identity, last_hlc))
+        let (device_id, device_name, cert_der, stored_key, cert_sha256, last_hlc): (
+            String,
+            String,
+            Vec<u8>,
+            Vec<u8>,
+            String,
+            String,
+        ) = conn
+            .query_row(
+                "SELECT device_id, device_name, cert_der, key_pkcs8_der, cert_sha256, last_hlc
+                 FROM sync_identity
+                 WHERE id = 1",
+                [],
+                |row| {
+                    Ok((
+                        row.get(0)?,
+                        row.get(1)?,
+                        row.get(2)?,
+                        row.get(3)?,
+                        row.get(4)?,
+                        row.get(5)?,
+                    ))
+                },
+            )
+            .map_err(|e| RepoError::Storage(format!("load sync_identity: {e}")))?;
+
+        let key_pkcs8_der = if SecretCipher::is_sealed_bytes(&stored_key) {
+            let cipher = self.db.secret_cipher().ok_or_else(|| {
+                RepoError::Storage(
+                    "sync_identity private key is sealed and requires a secret key".into(),
+                )
+            })?;
+            cipher.unseal_bytes(AAD_SYNC_IDENTITY_KEY, &stored_key)?
+        } else {
+            stored_key
+        };
+
+        Ok((
+            DeviceIdentity {
+                device_id,
+                device_name,
+                cert_der,
+                key_pkcs8_der,
+                cert_sha256,
             },
-        )
-        .map_err(|e| RepoError::Storage(format!("load sync_identity: {e}")))
+            last_hlc,
+        ))
     }
 
     pub fn set_device_name(&self, name: &str) -> Result<(), RepoError> {

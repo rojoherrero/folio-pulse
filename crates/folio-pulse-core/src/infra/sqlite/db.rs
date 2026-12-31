@@ -1,6 +1,7 @@
 use crate::infra::sqlite::migrations::apply_sync_migrations;
 use crate::ports::repository::RepoError;
 use crate::sync::hlc::{current_unix_ms, tick_hlc};
+use crate::sync::secret_cipher::SecretCipher;
 use rusqlite::{Connection, params};
 use std::path::Path;
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -8,10 +9,18 @@ use std::sync::{Arc, Mutex, MutexGuard};
 #[derive(Clone)]
 pub struct SqliteDatabase {
     conn: Arc<Mutex<Connection>>,
+    secret_cipher: Option<Arc<SecretCipher>>,
 }
 
 impl SqliteDatabase {
     pub fn open(path: &Path) -> Result<Self, RepoError> {
+        Self::open_with_secret_cipher(path, None)
+    }
+
+    pub fn open_with_secret_cipher(
+        path: &Path,
+        secret_cipher: Option<Arc<SecretCipher>>,
+    ) -> Result<Self, RepoError> {
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent)
                 .map_err(|e| RepoError::Storage(format!("create db dir: {e}")))?;
@@ -20,19 +29,31 @@ impl SqliteDatabase {
             .map_err(|e| RepoError::Storage(format!("open sqlite db: {e}")))?;
         let db = Self {
             conn: Arc::new(Mutex::new(conn)),
+            secret_cipher,
         };
         db.init_schema()?;
         Ok(db)
     }
 
     pub fn open_in_memory() -> Result<Self, RepoError> {
+        Self::open_in_memory_with_secret_cipher(None)
+    }
+
+    pub fn open_in_memory_with_secret_cipher(
+        secret_cipher: Option<Arc<SecretCipher>>,
+    ) -> Result<Self, RepoError> {
         let conn = Connection::open_in_memory()
             .map_err(|e| RepoError::Storage(format!("open in-memory sqlite: {e}")))?;
         let db = Self {
             conn: Arc::new(Mutex::new(conn)),
+            secret_cipher,
         };
         db.init_schema()?;
         Ok(db)
+    }
+
+    pub fn secret_cipher(&self) -> Option<&Arc<SecretCipher>> {
+        self.secret_cipher.as_ref()
     }
 
     pub fn lock(&self) -> Result<MutexGuard<'_, Connection>, RepoError> {
@@ -109,7 +130,7 @@ impl SqliteDatabase {
         )
         .map_err(|e| RepoError::Storage(format!("init schema: {e}")))?;
 
-        apply_sync_migrations(&mut conn)
+        apply_sync_migrations(&mut conn, self.secret_cipher.as_deref())
     }
 }
 

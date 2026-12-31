@@ -13,6 +13,7 @@ use crate::infra::sqlite::sync_repo::SqliteSyncStore;
 use crate::infra::sqlite::transaction_repo::SqliteTransactionRepo;
 use crate::ports::repository::{AppSettings, RepoError, SettingsRepository};
 use crate::services::portfolio_service::PortfolioService;
+use crate::sync::secret_cipher::SecretCipher;
 use std::path::Path;
 use std::sync::Arc;
 
@@ -26,6 +27,20 @@ pub struct SqliteRuntime {
 /// Opens the SQLite database at `db_path` and wires both `PortfolioService` and `SqliteSyncStore`.
 pub fn open_sqlite_runtime(db_path: &Path) -> Result<SqliteRuntime, RepoError> {
     let db = SqliteDatabase::open(db_path)?;
+    Ok(build_sqlite_runtime(db))
+}
+
+/// Opens the SQLite database at `db_path` with an AES-256-GCM envelope key (32 bytes)
+/// used to seal `sync_identity.key_pkcs8_der` and optional market-data API keys at rest.
+pub fn open_sqlite_runtime_with_secret_key(
+    db_path: &Path,
+    secret_key: &[u8],
+) -> Result<SqliteRuntime, RepoError> {
+    let cipher = Arc::new(SecretCipher::from_bytes(secret_key)?);
+    let db = SqliteDatabase::open_with_secret_cipher(db_path, Some(cipher))?;
+    // Fail-closed eagerly if existing settings contain secrets sealed with a different key.
+    let settings_repo = SqliteSettingsRepo::new(db.clone());
+    let _ = settings_repo.load_settings()?;
     Ok(build_sqlite_runtime(db))
 }
 
