@@ -1,12 +1,18 @@
 use crate::ports::repository::RepoError;
 use crate::sync::cert::generate_device_identity;
 use crate::sync::hlc::{current_unix_ms, new_uuid_v7, tick_hlc};
+use crate::sync::secret_cipher::{
+    AAD_SETTINGS_COINGECKO_KEY, AAD_SETTINGS_EULERPOOL_KEY, AAD_SYNC_IDENTITY_KEY, SecretCipher,
+};
 use rusqlite::{Connection, OptionalExtension, params};
 use std::collections::HashSet;
 
 /// Applies strictly additive, non-destructive SQLite schema migrations required for
 /// LAN-only bidirectional sync and backfills legacy desktop rows with UUIDv7 + HLCs.
-pub fn apply_sync_migrations(conn: &mut Connection) -> Result<(), RepoError> {
+pub fn apply_sync_migrations(
+    conn: &mut Connection,
+    secret_cipher: Option<&SecretCipher>,
+) -> Result<(), RepoError> {
     ensure_column(conn, "assets", "updated_hlc", "TEXT NOT NULL DEFAULT ''")?;
     ensure_column(conn, "assets", "deleted_hlc", "TEXT")?;
     ensure_column(conn, "assets", "origin_device_id", "TEXT NOT NULL DEFAULT ''")?;
@@ -75,7 +81,10 @@ pub fn apply_sync_migrations(conn: &mut Connection) -> Result<(), RepoError> {
         "TEXT NOT NULL DEFAULT ''",
     )?;
 
-    let (device_id, mut last_hlc) = ensure_local_identity(conn)?;
+    let (device_id, mut last_hlc) = ensure_local_identity(conn, secret_cipher)?;
+    if let Some(cipher) = secret_cipher {
+        seal_legacy_plaintext_settings(conn, cipher)?;
+    }
     backfill_legacy_rows(conn, &device_id, &mut last_hlc)?;
     Ok(())
 }
@@ -111,22 +120,39 @@ fn table_columns(conn: &Connection, table: &str) -> Result<HashSet<String>, Repo
     Ok(cols)
 }
 
-fn ensure_local_identity(conn: &Connection) -> Result<(String, String), RepoError> {
-    let existing: Option<(String, String)> = conn
+fn ensure_local_identity(
+    conn: &Connection,
+    secret_cipher: Option<&SecretCipher>,
+) -> Result<(String, String), RepoError> {
+    let existing: Option<(String, String, Vec<u8>)> = conn
         .query_row(
-            "SELECT device_id, last_hlc FROM sync_identity WHERE id = 1",
+            "SELECT device_id, last_hlc, key_pkcs8_der FROM sync_identity WHERE id = 1",
             [],
-            |row| Ok((row.get(0)?, row.get(1)?)),
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
         )
         .optional()
         .map_err(|e| RepoError::Storage(format!("read sync_identity: {e}")))?;
 
-    if let Some(pair) = existing {
-        return Ok(pair);
+    if let Some((device_id, last_hlc, key_blob)) = existing {
+        if let Some(cipher) = secret_cipher
+            && !SecretCipher::is_sealed_bytes(&key_blob)
+        {
+            let sealed = cipher.seal_bytes(AAD_SYNC_IDENTITY_KEY, &key_blob)?;
+            conn.execute(
+                "UPDATE sync_identity SET key_pkcs8_der = ?1 WHERE id = 1",
+                params![sealed],
+            )
+            .map_err(|e| RepoError::Storage(format!("seal existing sync_identity key: {e}")))?;
+        }
+        return Ok((device_id, last_hlc));
     }
 
     let identity = generate_device_identity("Folio Pulse")
         .map_err(|e| RepoError::Storage(format!("generate device identity: {e}")))?;
+    let stored_key = match secret_cipher {
+        Some(cipher) => cipher.seal_bytes(AAD_SYNC_IDENTITY_KEY, &identity.key_pkcs8_der)?,
+        None => identity.key_pkcs8_der,
+    };
     conn.execute(
         "INSERT INTO sync_identity (id, device_id, device_name, cert_der, key_pkcs8_der, cert_sha256, last_hlc)
          VALUES (1, ?1, ?2, ?3, ?4, ?5, '')",
@@ -134,13 +160,45 @@ fn ensure_local_identity(conn: &Connection) -> Result<(String, String), RepoErro
             identity.device_id,
             identity.device_name,
             identity.cert_der,
-            identity.key_pkcs8_der,
+            stored_key,
             identity.cert_sha256,
         ],
     )
     .map_err(|e| RepoError::Storage(format!("insert sync_identity: {e}")))?;
 
     Ok((identity.device_id, String::new()))
+}
+
+fn seal_legacy_plaintext_settings(
+    conn: &Connection,
+    cipher: &SecretCipher,
+) -> Result<(), RepoError> {
+    let secret_keys = [
+        ("eulerpool_api_key", AAD_SETTINGS_EULERPOOL_KEY),
+        ("coingecko_api_key", AAD_SETTINGS_COINGECKO_KEY),
+    ];
+    for (key, aad) in secret_keys {
+        let existing: Option<String> = conn
+            .query_row(
+                "SELECT value FROM settings WHERE key = ?1",
+                params![key],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(|e| RepoError::Storage(format!("read setting {key}: {e}")))?;
+        if let Some(raw) = existing
+            && !raw.trim().is_empty()
+            && !SecretCipher::is_sealed_text(&raw)
+        {
+            let sealed = cipher.seal_text(aad, raw.trim())?;
+            conn.execute(
+                "UPDATE settings SET value = ?1 WHERE key = ?2",
+                params![sealed, key],
+            )
+            .map_err(|e| RepoError::Storage(format!("seal existing setting {key}: {e}")))?;
+        }
+    }
+    Ok(())
 }
 
 fn backfill_legacy_rows(

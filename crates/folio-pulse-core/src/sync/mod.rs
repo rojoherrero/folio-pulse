@@ -4,6 +4,7 @@ pub mod lan_guard;
 pub mod merge;
 pub mod pairing;
 pub mod protocol;
+pub mod secret_cipher;
 pub mod tls;
 pub mod transport;
 

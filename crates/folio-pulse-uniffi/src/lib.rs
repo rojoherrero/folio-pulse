@@ -12,10 +12,13 @@ use crate::dto::{
 use crate::error::FolioPulseError;
 use crate::portfolio_ffi::PortfolioBridge;
 use crate::sync_ffi::SyncBridge;
-use folio_pulse_core::bootstrap::{SqliteRuntime, open_sqlite_runtime};
+use folio_pulse_core::bootstrap::{
+    SqliteRuntime, open_sqlite_runtime, open_sqlite_runtime_with_secret_key,
+};
 use folio_pulse_core::infra::sqlite::sync_repo::SqliteSyncStore;
 use folio_pulse_core::services::portfolio_service::PortfolioService;
 use folio_pulse_core::sync::lan_guard::LanPolicy;
+use folio_pulse_core::sync::secret_cipher::SECRET_KEY_LEN;
 use std::fs;
 use std::path::Path;
 use std::sync::Arc;
@@ -43,6 +46,32 @@ impl FolioPulseCore {
         Self::open_internal(
             Path::new(&db_path),
             Path::new(&key_storage_dir),
+            None,
+            LanPolicy::StrictLanOnly,
+        )
+    }
+
+    /// Opens the local SQLite database using a 32-byte envelope encryption key
+    /// (typically unsealed from Android KeyStore) so the Ed25519 device private key
+    /// and optional market-data API keys are sealed with AES-256-GCM at rest.
+    #[uniffi::constructor]
+    pub fn open_with_secret_key(
+        db_path: String,
+        key_storage_dir: String,
+        secret_key: Vec<u8>,
+    ) -> Result<Arc<Self>, FolioPulseError> {
+        if secret_key.len() != SECRET_KEY_LEN {
+            return Err(FolioPulseError::Validation {
+                detail: format!(
+                    "secret_key must be exactly {SECRET_KEY_LEN} bytes (got {})",
+                    secret_key.len()
+                ),
+            });
+        }
+        Self::open_internal(
+            Path::new(&db_path),
+            Path::new(&key_storage_dir),
+            Some(&secret_key),
             LanPolicy::StrictLanOnly,
         )
     }
@@ -184,6 +213,7 @@ impl FolioPulseCore {
     fn open_internal(
         db_path: &Path,
         key_storage_dir: &Path,
+        secret_key: Option<&[u8]>,
         policy: LanPolicy,
     ) -> Result<Arc<Self>, FolioPulseError> {
         if db_path.as_os_str().is_empty() {
@@ -205,7 +235,10 @@ impl FolioPulseCore {
             })?;
         }
 
-        let runtime = open_sqlite_runtime(db_path)?;
+        let runtime = match secret_key {
+            Some(key) => open_sqlite_runtime_with_secret_key(db_path, key)?,
+            None => open_sqlite_runtime(db_path)?,
+        };
         // Eagerly verify the persistent Ed25519 device identity exists and is readable.
         let _ = runtime.sync_store.load_identity()?;
 
@@ -221,7 +254,7 @@ impl FolioPulseCore {
         key_storage_dir: &Path,
         policy: LanPolicy,
     ) -> Result<Arc<Self>, FolioPulseError> {
-        Self::open_internal(db_path, key_storage_dir, policy)
+        Self::open_internal(db_path, key_storage_dir, None, policy)
     }
 
     #[doc(hidden)]
